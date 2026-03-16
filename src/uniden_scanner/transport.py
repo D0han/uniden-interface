@@ -1,0 +1,107 @@
+"""Transport layer for scanner communication."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+
+import serial as serial_module
+
+from uniden_scanner.exceptions import TransportError
+
+if TYPE_CHECKING:
+    import serial
+
+
+@runtime_checkable
+class Transport(Protocol):
+    """Abstract transport protocol for scanner communication."""
+
+    def open(self) -> None: ...
+    def close(self) -> None: ...
+    def write(self, data: bytes) -> None: ...
+    def read_until(self, terminator: bytes) -> bytes: ...
+
+    @property
+    def is_open(self) -> bool: ...
+
+
+class SerialTransport:
+    """Transport using pyserial for real scanner communication."""
+
+    def __init__(self, port: str, baudrate: int = 9600, timeout: float = 2.0) -> None:
+        self._port = port
+        self._baudrate = baudrate
+        self._timeout = timeout
+        self._serial: serial.Serial | None = None
+
+    def open(self) -> None:
+        try:
+            self._serial = serial_module.Serial(
+                self._port, self._baudrate, timeout=self._timeout
+            )
+        except serial_module.SerialException as e:
+            raise TransportError(f"Failed to open {self._port}: {e}") from e
+
+    def close(self) -> None:
+        if self._serial is not None:
+            self._serial.close()
+            self._serial = None
+
+    def write(self, data: bytes) -> None:
+        if self._serial is None:
+            raise TransportError("Transport not open")
+        self._serial.write(data)
+
+    def read_until(self, terminator: bytes) -> bytes:
+        if self._serial is None:
+            raise TransportError("Transport not open")
+        return self._serial.read_until(terminator)
+
+    @property
+    def is_open(self) -> bool:
+        return self._serial is not None
+
+
+class MockTransport:
+    """In-memory transport for testing — queues responses and records sent data."""
+
+    def __init__(self) -> None:
+        self._responses: list[bytes] = []
+        self._sent: list[bytes] = []
+        self._is_open: bool = False
+
+    def open(self) -> None:
+        self._is_open = True
+
+    def close(self) -> None:
+        self._is_open = False
+
+    def write(self, data: bytes) -> None:
+        if not self._is_open:
+            raise TransportError("Transport not open")
+        self._sent.append(data)
+
+    def read_until(self, terminator: bytes) -> bytes:
+        if not self._is_open:
+            raise TransportError("Transport not open")
+        if not self._responses:
+            raise TransportError("No queued responses")
+        return self._responses.pop(0)
+
+    @property
+    def is_open(self) -> bool:
+        return self._is_open
+
+    def queue_response(self, *responses: str) -> None:
+        """Queue one or more responses (as strings, will be CR-terminated)."""
+        for r in responses:
+            self._responses.append(r.encode("ascii") + b"\r")
+
+    def get_sent(self) -> list[str]:
+        """Return all sent commands as decoded strings (without CR)."""
+        return [b.rstrip(b"\r").decode("ascii") for b in self._sent]
+
+    def reset(self) -> None:
+        """Clear all queued responses and sent history."""
+        self._responses.clear()
+        self._sent.clear()

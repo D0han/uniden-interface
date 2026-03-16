@@ -1,0 +1,497 @@
+"""Full command tests via mock, bulk operations, and lifecycle."""
+
+import json
+
+import pytest
+
+from uniden_scanner.exceptions import ValidationError
+from uniden_scanner.models import (
+    BacklightMode,
+    Channel,
+    CloseCallMode,
+    CloseCallSettings,
+    CustomSearchGroup,
+    CustomSearchRange,
+    Frequency,
+    KeypadSettings,
+    Modulation,
+    PriorityMode,
+    ScannerGroup,
+    SearchSettings,
+    ServiceSearchGroup,
+)
+from uniden_scanner.scanner import Scanner
+from uniden_scanner.transport import MockTransport
+
+# --- Lifecycle ---
+
+
+class TestLifecycle:
+    def test_context_manager_opens_and_closes(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        s = Scanner(mock_transport)
+        with s:
+            assert mock_transport.is_open
+        assert not mock_transport.is_open
+
+    def test_close_exits_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("EPG,OK")
+        scanner.close()
+        assert not mock_transport.is_open
+        sent = mock_transport.get_sent()
+        assert "EPG" in sent
+
+    def test_close_when_not_in_prg(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        scanner.close()
+        assert not mock_transport.is_open
+
+
+class TestProgramMode:
+    def test_enter_exit(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        assert scanner._in_program_mode
+        mock_transport.queue_response("EPG,OK")
+        scanner._exit_program_mode()
+        assert not scanner._in_program_mode
+
+    def test_context_manager(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            assert scanner._in_program_mode
+        assert not scanner._in_program_mode
+
+    def test_ensure_lazy(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("BLT,AO")
+        scanner.get_backlight()
+        assert scanner._in_program_mode
+        # Second call should not send PRG again
+        mock_transport.queue_response("BLT,AF")
+        scanner.get_backlight()
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+
+
+# --- Non-program-mode commands ---
+
+
+class TestNonProgramCommands:
+    def test_get_model(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("MDL,BC125AT")
+        assert scanner.get_model() == "BC125AT"
+
+    def test_get_version(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("VER,Version 1.01.00")
+        assert scanner.get_version() == "Version 1.01.00"
+
+    def test_get_volume(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("VOL,8")
+        assert scanner.get_volume() == 8
+
+    def test_set_volume(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("VOL,OK")
+        scanner.set_volume(5)
+        assert "VOL,5" in mock_transport.get_sent()
+
+    def test_set_volume_validates(self, scanner: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner.set_volume(16)
+
+    def test_get_squelch(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("SQL,3")
+        assert scanner.get_squelch() == 3
+
+    def test_set_squelch(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("SQL,OK")
+        scanner.set_squelch(5)
+        assert "SQL,5" in mock_transport.get_sent()
+
+    def test_set_squelch_validates(self, scanner: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner.set_squelch(-1)
+
+
+# --- Program-mode commands ---
+
+
+class TestProgramCommands:
+    def test_get_backlight(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BLT,SQ")
+        assert scanner_in_prg.get_backlight() == BacklightMode.SQUELCH
+
+    def test_set_backlight(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BLT,OK")
+        scanner_in_prg.set_backlight(BacklightMode.KEYPRESS)
+        assert "BLT,KY" in mock_transport.get_sent()
+
+    def test_get_charge_time(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BSV,14")
+        assert scanner_in_prg.get_charge_time() == 14
+
+    def test_set_charge_time(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BSV,OK")
+        scanner_in_prg.set_charge_time(8)
+        assert "BSV,8" in mock_transport.get_sent()
+
+    def test_set_charge_time_validates(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_charge_time(0)
+
+    def test_clear_all_memory(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CLR,OK")
+        scanner_in_prg.clear_all_memory()
+        assert "CLR" in mock_transport.get_sent()
+
+    def test_get_keypad(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("KBP,1,0")
+        kbp = scanner_in_prg.get_keypad()
+        assert kbp.lock is True
+        assert kbp.beep is False
+
+    def test_set_keypad(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("KBP,OK")
+        scanner_in_prg.set_keypad(KeypadSettings(lock=False, beep=True))
+        assert "KBP,0,1" in mock_transport.get_sent()
+
+    def test_get_priority(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRI,2")
+        assert scanner_in_prg.get_priority() == PriorityMode.PLUS_ON
+
+    def test_set_priority(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRI,OK")
+        scanner_in_prg.set_priority(PriorityMode.ON)
+        assert "PRI,1" in mock_transport.get_sent()
+
+    def test_get_channel_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SCG,1100110011")
+        grp = scanner_in_prg.get_channel_group()
+        assert grp.groups[0] is True
+        assert grp.groups[2] is False
+
+    def test_set_channel_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SCG,OK")
+        grp = ScannerGroup(groups=[True, True, False, False, True, True, False, False, True, True])
+        scanner_in_prg.set_channel_group(grp)
+        assert "SCG,1100110011" in mock_transport.get_sent()
+
+    def test_delete_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("DCH,OK")
+        scanner_in_prg.delete_channel(42)
+        assert "DCH,42" in mock_transport.get_sent()
+
+    def test_delete_channel_validates(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.delete_channel(0)
+
+    def test_get_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,1,Police,01553125,FM,0,2,0,1")
+        ch = scanner_in_prg.get_channel(1)
+        assert ch.name == "Police"
+        assert ch.frequency.raw == 1553125
+        assert ch.modulation == Modulation.FM
+        assert ch.priority is True
+
+    def test_set_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,OK")
+        ch = Channel(
+            index=1,
+            name="Fire",
+            frequency=Frequency.from_mhz("154.0000"),
+            modulation=Modulation.NFM,
+            delay=2,
+        )
+        scanner_in_prg.set_channel(ch)
+        assert "CIN,1,Fire,01540000,NFM,0,2,0,0" in mock_transport.get_sent()
+
+    def test_set_channel_validates_index(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(Channel(index=501, frequency=Frequency.from_mhz("155.0")))
+
+    def test_get_search_settings(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SCO,3,1")
+        settings = scanner_in_prg.get_search_settings()
+        assert settings.delay == 3
+        assert settings.direction == 1
+
+    def test_set_search_settings(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SCO,OK")
+        scanner_in_prg.set_search_settings(SearchSettings(delay=2, direction=0))
+        assert "SCO,2,0" in mock_transport.get_sent()
+
+    def test_get_global_lockout_frequencies(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("GLF,01553125")
+        mock_transport.queue_response("GLF,01540000")
+        mock_transport.queue_response("GLF,00000000")
+        freqs = scanner_in_prg.get_global_lockout_frequencies()
+        assert len(freqs) == 2
+        assert freqs[0].raw == 1553125
+        assert freqs[1].raw == 1540000
+
+    def test_lock_frequency(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("LOF,OK")
+        scanner_in_prg.lock_frequency(Frequency.from_mhz("155.3125"))
+        assert "LOF,01553125" in mock_transport.get_sent()
+
+    def test_unlock_frequency(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("ULF,OK")
+        scanner_in_prg.unlock_frequency(Frequency.from_mhz("155.3125"))
+        assert "ULF,01553125" in mock_transport.get_sent()
+
+    def test_get_close_call(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CLC,1,1,0,10110")
+        cc = scanner_in_prg.get_close_call()
+        assert cc.mode == CloseCallMode.PRIORITY
+        assert cc.alert_beep is True
+        assert cc.alert_light is False
+
+    def test_set_close_call(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CLC,OK")
+        cc = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=True,
+            bands=[True, True, True, True, True],
+        )
+        scanner_in_prg.set_close_call(cc)
+        assert "CLC,0,0,1,11111" in mock_transport.get_sent()
+
+    def test_get_service_search_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SSG,1010101010")
+        ssg = scanner_in_prg.get_service_search_group()
+        assert ssg.groups[0] is True
+        assert ssg.groups[1] is False
+
+    def test_set_service_search_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SSG,OK")
+        ssg = ServiceSearchGroup(
+            groups=[True, False, True, False, True, False, True, False, True, False]
+        )
+        scanner_in_prg.set_service_search_group(ssg)
+        assert "SSG,1010101010" in mock_transport.get_sent()
+
+    def test_get_custom_search_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSG,1111100000")
+        csg = scanner_in_prg.get_custom_search_group()
+        assert csg.groups[:5] == [True, True, True, True, True]
+        assert csg.groups[5:] == [False, False, False, False, False]
+
+    def test_set_custom_search_group(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSG,OK")
+        csg = CustomSearchGroup(
+            groups=[True, True, True, True, True, False, False, False, False, False]
+        )
+        scanner_in_prg.set_custom_search_group(csg)
+        assert "CSG,1111100000" in mock_transport.get_sent()
+
+    def test_get_custom_search_range(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSP,1,00250000,05120000")
+        csr = scanner_in_prg.get_custom_search_range(1)
+        assert csr.index == 1
+        assert csr.lower.raw == 250000
+        assert csr.upper.raw == 5120000
+
+    def test_set_custom_search_range(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSP,OK")
+        csr = CustomSearchRange(
+            index=1,
+            lower=Frequency.from_mhz("25.0000"),
+            upper=Frequency.from_mhz("512.0000"),
+        )
+        scanner_in_prg.set_custom_search_range(csr)
+        assert "CSP,1,00250000,05120000" in mock_transport.get_sent()
+
+    def test_get_weather_alert(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("WXS,1")
+        assert scanner_in_prg.get_weather_alert() is True
+
+    def test_set_weather_alert(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("WXS,OK")
+        scanner_in_prg.set_weather_alert(False)
+        assert "WXS,0" in mock_transport.get_sent()
+
+    def test_get_contrast(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CNT,8")
+        assert scanner_in_prg.get_contrast() == 8
+
+    def test_set_contrast(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CNT,OK")
+        scanner_in_prg.set_contrast(10)
+        assert "CNT,10" in mock_transport.get_sent()
+
+    def test_set_contrast_validates(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_contrast(0)
+
+
+# --- Bulk operations ---
+
+
+class TestBulkOperations:
+    def test_download_all_channels(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        # Queue 500 channel responses
+        for i in range(1, 501):
+            mock_transport.queue_response(f"CIN,{i},,00000000,AUTO,0,2,0,0")
+        channels = scanner_in_prg.download_all_channels()
+        assert len(channels) == 500
+        assert channels[0].index == 1
+        assert channels[499].index == 500
+
+    def test_download_with_progress(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        for i in range(1, 501):
+            mock_transport.queue_response(f"CIN,{i},,00000000,AUTO,0,2,0,0")
+        progress_calls: list[tuple[int, int]] = []
+        scanner_in_prg.download_all_channels(
+            progress_callback=lambda c, t: progress_calls.append((c, t))
+        )
+        assert len(progress_calls) == 500
+        assert progress_calls[0] == (1, 500)
+        assert progress_calls[-1] == (500, 500)
+
+    def test_upload_channels(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=1,
+                name="Test",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=2,
+            ),
+            Channel(index=2),  # empty, should be skipped
+        ]
+        mock_transport.queue_response("CIN,OK")
+        scanner_in_prg.upload_channels(channels, skip_empty=True)
+        sent = mock_transport.get_sent()
+        assert len(sent) == 1
+        assert "CIN,1,Test,01553125,FM,0,2,0,0" in sent
+
+    def test_upload_channels_include_empty(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [Channel(index=1), Channel(index=2)]
+        mock_transport.queue_response("CIN,OK", "CIN,OK")
+        scanner_in_prg.upload_channels(channels, skip_empty=False)
+        assert len(mock_transport.get_sent()) == 2
+
+
+# --- Import/Export ---
+
+
+class TestImportExport:
+    def test_csv_roundtrip(self, scanner: Scanner) -> None:
+        channels = [
+            Channel(
+                index=1,
+                name="Police",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                ctcss_dcs=76,
+                delay=2,
+                lockout=True,
+                priority=False,
+            ),
+            Channel(index=2),
+        ]
+        csv_text = scanner.export_channels_csv(channels)
+        restored = scanner.import_channels_csv(csv_text)
+        assert len(restored) == 2
+        assert restored[0].name == "Police"
+        assert restored[0].frequency.raw == 1553125
+        assert restored[0].lockout is True
+
+    def test_json_roundtrip(self, scanner: Scanner) -> None:
+        channels = [
+            Channel(
+                index=1,
+                name="Fire",
+                frequency=Frequency.from_mhz("154.0000"),
+                modulation=Modulation.NFM,
+                ctcss_dcs=0,
+                delay=0,
+                lockout=False,
+                priority=True,
+            ),
+        ]
+        json_text = scanner.export_channels_json(channels)
+        data = json.loads(json_text)
+        assert len(data) == 1
+        assert data[0]["name"] == "Fire"
+        restored = scanner.import_channels_json(json_text)
+        assert restored[0].name == "Fire"
+        assert restored[0].frequency.raw == 1540000
+        assert restored[0].priority is True

@@ -1,0 +1,110 @@
+"""Tests for the CTCSS/DCS code table."""
+
+import pytest
+
+from uniden_scanner.ctcss_dcs import (
+    CTCSS_TONES,
+    DCS_CODES,
+    SPECIAL_CODES,
+    ctcss_freq_to_wire,
+    dcs_code_to_wire,
+    is_valid_wire_code,
+    wire_code_to_display,
+)
+
+
+class TestTableSizes:
+    def test_ctcss_count(self) -> None:
+        assert len(CTCSS_TONES) == 50
+
+    def test_dcs_count(self) -> None:
+        assert len(DCS_CODES) == 104
+
+    def test_special_count(self) -> None:
+        assert len(SPECIAL_CODES) == 3
+
+
+class TestCTCSSRange:
+    def test_wire_codes_64_to_113(self) -> None:
+        assert min(CTCSS_TONES.keys()) == 64
+        assert max(CTCSS_TONES.keys()) == 113
+        assert set(CTCSS_TONES.keys()) == set(range(64, 114))
+
+
+class TestDCSRange:
+    def test_wire_codes_128_to_231(self) -> None:
+        assert min(DCS_CODES.keys()) == 128
+        assert max(DCS_CODES.keys()) == 231
+        assert set(DCS_CODES.keys()) == set(range(128, 232))
+
+
+class TestSpotChecks:
+    def test_ctcss_67hz(self) -> None:
+        assert CTCSS_TONES[64] == "67.0"
+
+    def test_ctcss_254_1hz(self) -> None:
+        assert CTCSS_TONES[113] == "254.1"
+
+    def test_ctcss_100hz(self) -> None:
+        assert CTCSS_TONES[76] == "100.0"
+
+    def test_dcs_023(self) -> None:
+        assert DCS_CODES[128] == 23
+
+    def test_dcs_754(self) -> None:
+        assert DCS_CODES[231] == 754
+
+
+class TestWireCodeToDisplay:
+    def test_none(self) -> None:
+        assert wire_code_to_display(0) == "None"
+
+    def test_search(self) -> None:
+        assert wire_code_to_display(127) == "Search"
+
+    def test_no_tone(self) -> None:
+        assert wire_code_to_display(240) == "No Tone"
+
+    def test_ctcss(self) -> None:
+        assert wire_code_to_display(76) == "CTCSS 100.0 Hz"
+
+    def test_dcs(self) -> None:
+        assert wire_code_to_display(128) == "DCS 23"
+
+    def test_unknown(self) -> None:
+        assert wire_code_to_display(999) == "Unknown(999)"
+
+
+class TestReverseLookup:
+    def test_ctcss_freq_to_wire(self) -> None:
+        assert ctcss_freq_to_wire("100.0") == 76
+
+    def test_ctcss_invalid(self) -> None:
+        with pytest.raises(ValueError):
+            ctcss_freq_to_wire("99.9")
+
+    def test_dcs_code_to_wire(self) -> None:
+        assert dcs_code_to_wire(23) == 128
+
+    def test_dcs_invalid(self) -> None:
+        with pytest.raises(ValueError):
+            dcs_code_to_wire(999)
+
+
+class TestIsValidWireCode:
+    def test_special(self) -> None:
+        assert is_valid_wire_code(0)
+        assert is_valid_wire_code(127)
+        assert is_valid_wire_code(240)
+
+    def test_ctcss(self) -> None:
+        assert is_valid_wire_code(64)
+        assert is_valid_wire_code(113)
+
+    def test_dcs(self) -> None:
+        assert is_valid_wire_code(128)
+        assert is_valid_wire_code(231)
+
+    def test_invalid(self) -> None:
+        assert not is_valid_wire_code(50)
+        assert not is_valid_wire_code(999)

@@ -1,0 +1,222 @@
+# uniden-scanner
+
+Python library for Uniden BC125AT / UBC125XLT / UBC126AT scanner serial communication.
+
+Implements the complete BC125AT protocol specification (24 commands).
+
+## Installation
+
+```bash
+pip install -e ".[dev]"
+```
+
+## Quick Start
+
+```python
+from uniden_scanner import Scanner
+
+# Connect to scanner
+with Scanner.connect("/dev/ttyACM0") as s:
+    print(s.get_model())      # "BC125AT"
+    print(s.get_version())     # "Version 1.01.00"
+
+    # Volume and squelch (no program mode needed)
+    s.set_volume(8)
+    s.set_squelch(3)
+
+    # Channel operations (auto-enters program mode)
+    ch = s.get_channel(1)
+    print(f"{ch.name}: {ch.frequency} MHz")
+
+    # Bulk download
+    channels = s.download_all_channels()
+
+    # Export to CSV or JSON
+    csv_text = s.export_channels_csv(channels)
+    json_text = s.export_channels_json(channels)
+```
+
+## API Reference
+
+### Scanner
+
+| Method | Description |
+|--------|-------------|
+| `Scanner.connect(port)` | Connect via serial port |
+| `get_model()` / `get_version()` | Scanner info |
+| `get_volume()` / `set_volume(0-15)` | Volume control |
+| `get_squelch()` / `set_squelch(0-15)` | Squelch control |
+| `get_channel(index)` / `set_channel(ch)` | Channel read/write |
+| `delete_channel(index)` | Delete a channel |
+| `get_backlight()` / `set_backlight(mode)` | Backlight mode |
+| `get_charge_time()` / `set_charge_time(hrs)` | Battery charge time |
+| `get_contrast()` / `set_contrast(1-15)` | Display contrast |
+| `get_keypad()` / `set_keypad(settings)` | Keypad lock/beep |
+| `get_priority()` / `set_priority(mode)` | Priority mode |
+| `get_channel_group()` / `set_channel_group(g)` | Channel groups |
+| `get_search_settings()` / `set_search_settings(s)` | Search settings |
+| `get_close_call()` / `set_close_call(settings)` | Close Call |
+| `get_service_search_group()` / `set_service_search_group(g)` | Service search |
+| `get_custom_search_group()` / `set_custom_search_group(g)` | Custom search groups |
+| `get_custom_search_range(i)` / `set_custom_search_range(r)` | Custom search ranges |
+| `get_weather_alert()` / `set_weather_alert(bool)` | Weather alert |
+| `get_global_lockout_frequencies()` | List locked frequencies |
+| `lock_frequency(freq)` / `unlock_frequency(freq)` | Frequency lockout |
+| `clear_all_memory()` | Erase all channels |
+| `download_all_channels()` | Bulk download 500 channels |
+| `upload_channels(channels)` | Bulk upload channels |
+| `export_channels_csv(channels)` | Export to CSV string |
+| `export_channels_json(channels)` | Export to JSON string |
+| `import_channels_csv(text)` | Import from CSV |
+| `import_channels_json(text)` | Import from JSON |
+
+### Program Mode
+
+Commands that modify scanner settings auto-enter program mode. For batching:
+
+```python
+with scanner.program_mode():
+    scanner.set_channel(ch1)
+    scanner.set_channel(ch2)
+    scanner.set_channel(ch3)
+# Exits program mode automatically
+```
+
+### Frequency
+
+```python
+from uniden_scanner import Frequency
+
+f = Frequency.from_mhz("155.3125")
+print(f.mhz)          # Decimal('155.3125')
+print(f.wire_format)   # '01553125'
+print(f.is_empty)      # False
+```
+
+## CLI
+
+The `uniden-scanner` command connects to your scanner over USB serial. On Linux the port is typically `/dev/ttyACM0`; on macOS `/dev/tty.usbmodem*`; on Windows `COM3` (or similar).
+
+### Finding your port
+
+```bash
+# Linux
+ls /dev/ttyACM* /dev/ttyUSB*
+
+# macOS
+ls /dev/tty.usbmodem*
+
+# Windows (PowerShell)
+Get-PnpDevice -Class Ports
+```
+
+### Global options
+
+```
+uniden-scanner [--port PORT] [--baudrate RATE] COMMAND
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `-p, --port` | `/dev/ttyACM0` | Serial port |
+| `-b, --baudrate` | `9600` | Baud rate |
+
+### Commands
+
+#### `info` — Show model and firmware version
+
+```bash
+uniden-scanner info
+uniden-scanner --port /dev/ttyACM0 info
+```
+```
+Model: BC125AT
+Version: Version 1.01.00
+```
+
+#### `volume` — Get or set volume (0–15)
+
+```bash
+# Get current volume
+uniden-scanner volume
+
+# Set volume to 8
+uniden-scanner volume 8
+```
+
+#### `squelch` — Get or set squelch (0–15)
+
+```bash
+# Get current squelch
+uniden-scanner squelch
+
+# Set squelch to 3
+uniden-scanner squelch 3
+```
+
+#### `channel` — Show a channel's settings
+
+```bash
+uniden-scanner channel 1
+```
+```
+Channel 1: Police Dispatch
+  Frequency: 155.3125 MHz
+  Modulation: FM
+  Delay: 2
+  Lockout: False
+  Priority: False
+```
+
+#### `download` — Download all 500 channels to a file
+
+```bash
+# CSV (default)
+uniden-scanner download channels.csv
+
+# JSON
+uniden-scanner download channels.json --format json
+```
+
+Progress is printed as channels are read. The file can be edited and re-uploaded.
+
+#### `upload` — Upload channels from a file
+
+```bash
+# From CSV
+uniden-scanner upload channels.csv
+
+# From JSON
+uniden-scanner upload channels.json --format json
+```
+
+Empty channels are skipped by default. Use the file you downloaded, edit it, then upload.
+
+### Typical workflow: back up and edit channels
+
+```bash
+# 1. Back up all channels
+uniden-scanner --port /dev/ttyACM0 download backup.csv
+
+# 2. Edit backup.csv in a spreadsheet or text editor
+
+# 3. Upload the edited file
+uniden-scanner --port /dev/ttyACM0 upload backup.csv
+```
+
+## CSV Format
+
+```csv
+index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority
+1,Police,155.3125,1553125,FM,0,2,False,False
+2,Fire,154.0000,1540000,NFM,76,2,False,True
+```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest tests/ -v --cov=uniden_scanner
+ruff check src/ tests/
+mypy --strict src/uniden_scanner/
+```

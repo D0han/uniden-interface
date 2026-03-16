@@ -1,0 +1,66 @@
+"""Tests for MockTransport behavior."""
+
+import pytest
+
+from uniden_scanner.exceptions import TransportError
+from uniden_scanner.transport import MockTransport
+
+
+class TestMockTransport:
+    def test_initially_closed(self) -> None:
+        t = MockTransport()
+        assert not t.is_open
+
+    def test_open_close(self) -> None:
+        t = MockTransport()
+        t.open()
+        assert t.is_open
+        t.close()
+        assert not t.is_open
+
+    def test_write_when_closed_raises(self) -> None:
+        t = MockTransport()
+        with pytest.raises(TransportError, match="not open"):
+            t.write(b"MDL\r")
+
+    def test_read_when_closed_raises(self) -> None:
+        t = MockTransport()
+        with pytest.raises(TransportError, match="not open"):
+            t.read_until(b"\r")
+
+    def test_read_no_responses_raises(self) -> None:
+        t = MockTransport()
+        t.open()
+        with pytest.raises(TransportError, match="No queued"):
+            t.read_until(b"\r")
+
+    def test_queue_and_read(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_response("MDL,BC125AT")
+        data = t.read_until(b"\r")
+        assert data == b"MDL,BC125AT\r"
+
+    def test_multiple_responses_fifo(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_response("VOL,5", "SQL,3")
+        assert t.read_until(b"\r") == b"VOL,5\r"
+        assert t.read_until(b"\r") == b"SQL,3\r"
+
+    def test_get_sent(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.write(b"MDL\r")
+        t.write(b"VOL,5\r")
+        assert t.get_sent() == ["MDL", "VOL,5"]
+
+    def test_reset(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_response("MDL,BC125AT")
+        t.write(b"MDL\r")
+        t.reset()
+        assert t.get_sent() == []
+        with pytest.raises(TransportError, match="No queued"):
+            t.read_until(b"\r")

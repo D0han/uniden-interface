@@ -1,0 +1,150 @@
+"""Boundary value tests for validators."""
+
+import pytest
+
+from uniden_scanner.exceptions import ValidationError
+from uniden_scanner.validators import (
+    validate_channel_index,
+    validate_channel_name,
+    validate_charge_time,
+    validate_contrast,
+    validate_delay,
+    validate_frequency_range,
+    validate_group_bitmask,
+    validate_squelch,
+    validate_volume,
+)
+
+
+class TestValidateChannelIndex:
+    def test_valid_bounds(self) -> None:
+        validate_channel_index(1)
+        validate_channel_index(250)
+        validate_channel_index(500)
+
+    def test_zero_invalid(self) -> None:
+        with pytest.raises(ValidationError, match="1-500"):
+            validate_channel_index(0)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_channel_index(501)
+
+    def test_negative(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_channel_index(-1)
+
+
+class TestValidateVolume:
+    def test_valid_range(self) -> None:
+        for v in range(16):
+            validate_volume(v)
+
+    def test_below_min(self) -> None:
+        with pytest.raises(ValidationError, match="0-15"):
+            validate_volume(-1)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_volume(16)
+
+
+class TestValidateSquelch:
+    def test_valid_range(self) -> None:
+        for v in range(16):
+            validate_squelch(v)
+
+    def test_below_min(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_squelch(-1)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_squelch(16)
+
+
+class TestValidateContrast:
+    def test_valid_range(self) -> None:
+        for v in range(1, 16):
+            validate_contrast(v)
+
+    def test_zero_invalid(self) -> None:
+        with pytest.raises(ValidationError, match="1-15"):
+            validate_contrast(0)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_contrast(16)
+
+
+class TestValidateChargeTime:
+    def test_valid_range(self) -> None:
+        for v in range(1, 17):
+            validate_charge_time(v)
+
+    def test_zero_invalid(self) -> None:
+        with pytest.raises(ValidationError, match="1-16"):
+            validate_charge_time(0)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_charge_time(17)
+
+
+class TestValidateChannelName:
+    def test_valid(self) -> None:
+        validate_channel_name("")
+        validate_channel_name("A")
+        validate_channel_name("A" * 16)
+
+    def test_too_long(self) -> None:
+        with pytest.raises(ValidationError, match="16"):
+            validate_channel_name("A" * 17)
+
+
+class TestValidateFrequencyRange:
+    def test_valid_bounds(self) -> None:
+        validate_frequency_range(250000)
+        validate_frequency_range(5120000)
+        validate_frequency_range(1550000)
+
+    def test_zero_allowed(self) -> None:
+        validate_frequency_range(0)
+
+    def test_below_min(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_frequency_range(249999)
+
+    def test_above_max(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_frequency_range(5120001)
+
+    def test_small_nonzero_invalid(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_frequency_range(1)
+
+
+class TestValidateDelay:
+    def test_all_valid(self) -> None:
+        for d in [-10, -5, 0, 1, 2, 3, 4, 5]:
+            validate_delay(d)
+
+    def test_invalid(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_delay(6)
+        with pytest.raises(ValidationError):
+            validate_delay(-1)
+
+
+class TestValidateGroupBitmask:
+    def test_valid(self) -> None:
+        validate_group_bitmask([True] * 10)
+        validate_group_bitmask([True] + [False] * 9)
+
+    def test_wrong_length(self) -> None:
+        with pytest.raises(ValidationError, match="10"):
+            validate_group_bitmask([True] * 9)
+
+    def test_all_disabled(self) -> None:
+        with pytest.raises(ValidationError, match="enabled"):
+            validate_group_bitmask([False] * 10)

@@ -1,0 +1,55 @@
+"""Input validation functions — raise ValidationError before sending to scanner."""
+
+from __future__ import annotations
+
+from uniden_scanner.exceptions import ValidationError
+
+VALID_DELAYS = {-10, -5, 0, 1, 2, 3, 4, 5}
+
+
+def validate_channel_index(index: int) -> None:
+    if not 1 <= index <= 500:
+        raise ValidationError(f"Channel index must be 1-500, got {index}")
+
+
+def validate_volume(level: int) -> None:
+    if not 0 <= level <= 15:
+        raise ValidationError(f"Volume must be 0-15, got {level}")
+
+
+def validate_squelch(level: int) -> None:
+    if not 0 <= level <= 15:
+        raise ValidationError(f"Squelch must be 0-15, got {level}")
+
+
+def validate_contrast(level: int) -> None:
+    if not 1 <= level <= 15:
+        raise ValidationError(f"Contrast must be 1-15, got {level}")
+
+
+def validate_charge_time(hours: int) -> None:
+    if not 1 <= hours <= 16:
+        raise ValidationError(f"Charge time must be 1-16 hours, got {hours}")
+
+
+def validate_channel_name(name: str) -> None:
+    if len(name) > 16:
+        raise ValidationError(f"Channel name max 16 chars, got {len(name)}")
+
+
+def validate_frequency_range(freq: int) -> None:
+    """Validate raw frequency integer (in Hz / 100, i.e. 25.0000 MHz = 250000)."""
+    if freq != 0 and not 250000 <= freq <= 5120000:
+        raise ValidationError(f"Frequency must be 0 (empty) or 250000-5120000, got {freq}")
+
+
+def validate_delay(delay: int) -> None:
+    if delay not in VALID_DELAYS:
+        raise ValidationError(f"Delay must be one of {sorted(VALID_DELAYS)}, got {delay}")
+
+
+def validate_group_bitmask(bitmask: list[bool]) -> None:
+    if len(bitmask) != 10:
+        raise ValidationError(f"Group bitmask must have 10 elements, got {len(bitmask)}")
+    if not any(bitmask):
+        raise ValidationError("At least one group must be enabled")

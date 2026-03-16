@@ -1,0 +1,68 @@
+"""Low-level command framing, send/receive, and error parsing."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from uniden_scanner.exceptions import CommandError, CommandNotAvailableError
+
+if TYPE_CHECKING:
+    from uniden_scanner.transport import Transport
+
+
+class ProtocolHandler:
+    """Handles framing and parsing of scanner protocol commands.
+
+    Sends: COMMAND[,param1,param2,...]\r
+    Reads until: \r
+    Parses: ERR -> CommandError, CMD,...,NG -> CommandNotAvailableError,
+            CMD,OK -> [], otherwise strips command prefix and returns fields.
+    """
+
+    def __init__(self, transport: Transport) -> None:
+        self._transport = transport
+
+    def execute(self, command: str, params: list[str] | None = None) -> list[str]:
+        """Send a command and parse the response.
+
+        Returns the response fields (command prefix stripped).
+        Raises CommandError for ERR, CommandNotAvailableError for NG.
+        """
+        # Build wire command
+        parts = [command]
+        if params:
+            parts.extend(params)
+        wire = ",".join(parts) + "\r"
+        self._transport.write(wire.encode("ascii"))
+
+        # Read response
+        raw = self._transport.read_until(b"\r")
+        response = raw.decode("ascii").strip()
+
+        if not response:
+            raise CommandError(f"Empty response for command {command}")
+
+        fields = response.split(",")
+
+        # ERR response
+        if fields[0] == "ERR":
+            raise CommandError(f"Scanner returned ERR for command {command}")
+
+        # Strip command prefix — first field should echo the command
+        if fields[0] == command:
+            fields = fields[1:]
+        else:
+            # Some commands return just the data without echo
+            pass
+
+        # Check for NG (not available in current mode)
+        if fields and fields[-1] == "NG":
+            raise CommandNotAvailableError(
+                f"Command {command} not available in current mode"
+            )
+
+        # OK response (setter acknowledgment)
+        if fields == ["OK"]:
+            return []
+
+        return fields
