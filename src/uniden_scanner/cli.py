@@ -44,7 +44,7 @@ def _handle_errors(port: str) -> Iterator[None]:
         raise SystemExit(1) from None
 
 
-@click.group()
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option("--port", "-p", default="/dev/ttyACM0", help="Serial port")
 @click.option("--baudrate", "-b", default=9600, help="Baud rate")
 @click.pass_context
@@ -137,7 +137,7 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
 
 @main.command()
 @click.argument("input_file", type=click.Path(exists=True))
-@click.option("--format", "-f", "fmt", type=click.Choice(["csv", "json"]), default="csv")
+@click.option("--format", "-f", "fmt", type=click.Choice(["csv", "json", "chirp"]), default="csv")
 @click.pass_context
 def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
     """Upload channels from file."""
@@ -145,7 +145,12 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
         with open(input_file) as f:
             text = f.read()
 
-        channels = s.import_channels_csv(text) if fmt == "csv" else s.import_channels_json(text)
+        if fmt == "csv":
+            channels = s.import_channels_csv(text)
+        elif fmt == "json":
+            channels = s.import_channels_json(text)
+        else:
+            channels = s.import_channels_chirp_csv(text)
 
         def progress(current: int, total: int) -> None:
             click.echo(f"\rUploading {current}/{total}...", nl=False)

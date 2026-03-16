@@ -69,6 +69,7 @@ with Scanner.connect("/dev/ttyACM0") as s:
 | `export_channels_json(channels)` | Export to JSON string |
 | `import_channels_csv(text)` | Import from CSV |
 | `import_channels_json(text)` | Import from JSON |
+| `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
 
 ### Program Mode
 
@@ -188,9 +189,50 @@ uniden-scanner upload channels.csv
 
 # From JSON
 uniden-scanner upload channels.json --format json
+
+# From CHIRP export (Baofeng UV-5R, etc.)
+uniden-scanner upload uv5r.csv --format chirp
 ```
 
+| Format | `--format` value | Description |
+|--------|-----------------|-------------|
+| Native CSV | `csv` (default) | CSV produced by the `download` command |
+| Native JSON | `json` | JSON produced by the `download` command |
+| CHIRP export | `chirp` | CHIRP "common CSV" export |
+
 Empty channels are skipped by default. Use the file you downloaded, edit it, then upload.
+
+### Importing from CHIRP (Baofeng UV-5R)
+
+[CHIRP](https://chirp.danplanet.com/) is a popular open-source radio programming tool. You can
+export channel lists from a Baofeng UV-5R (or other compatible radio) and upload them directly to
+your BC125AT scanner.
+
+**Step 1 — Export from CHIRP:**
+
+In CHIRP, go to **File → Export Data → Export to common CSV format** and save the file (e.g. `uv5r.csv`).
+
+**Step 2 — Upload to scanner:**
+
+```bash
+uniden-scanner upload uv5r.csv --format chirp
+```
+
+**What gets mapped:**
+
+| CHIRP field | Scanner field | Notes |
+|-------------|--------------|-------|
+| `Name` | Name | Truncated to 16 characters |
+| `Frequency` | Frequency | MHz float → scanner format |
+| `Mode` | Modulation | FM→FM, NFM→NFM, AM→AM, other→AUTO |
+| `Tone`/`rToneFreq` | CTCSS/DCS | "Tone"/"TSQL" tones mapped to wire codes |
+| `Tone`/`DtcsCode` | CTCSS/DCS | "DTCS" codes mapped to wire codes |
+| `Skip` | Lockout | `"S"` → locked out of scan |
+
+**What gets dropped:** TX offset, duplex, TX power, tuning step, comments, and digital call fields — these have no equivalent on the BC125AT receive-only scanner.
+
+**Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT covers
+25–512 MHz. Any CHIRP channel outside 25–512 MHz is skipped with a warning printed to stderr.
 
 ### Typical workflow: back up and edit channels
 

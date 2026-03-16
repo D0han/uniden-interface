@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from uniden_scanner.chirp import import_chirp_csv
 from uniden_scanner.exceptions import ProgramModeError
 from uniden_scanner.models import (
     BacklightMode,
@@ -412,3 +413,7 @@ class Scanner:
         """Import channels from JSON string."""
         data: list[dict[str, Any]] = json.loads(json_text)
         return [channel_from_dict(d) for d in data]
+
+    def import_channels_chirp_csv(self, csv_text: str) -> list[Channel]:
+        """Import channels from a CHIRP CSV export."""
+        return import_chirp_csv(csv_text)
