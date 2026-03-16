@@ -87,3 +87,61 @@ class TestCLI:
         result = runner.invoke(main, ["-p", "/dev/test", "volume", "5"])
         assert result.exit_code == 0
         mock_scanner.set_volume.assert_called_once_with(5)
+
+
+class TestCLIErrors:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_transport_error_shows_hint(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.exceptions import TransportError
+
+        mock_connect.side_effect = TransportError("Failed to open /dev/ttyACM0: [Errno 2] No such file or directory")
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Hint:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_validation_error_no_hint(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.exceptions import ValidationError
+
+        mock_connect.side_effect = ValidationError("Channel index must be 1-500, got 999")
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Hint:" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_command_error_shows_hint(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.exceptions import CommandError
+
+        mock_scanner = MagicMock()
+        mock_scanner.get_model.side_effect = CommandError("Scanner returned ERR for command MDL")
+        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
+        mock_scanner.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Hint:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_oserror_on_download(self, mock_connect: MagicMock) -> None:
+        mock_scanner = MagicMock()
+        mock_scanner.download_all_channels.return_value = []
+        mock_scanner.export_channels_csv.return_value = ""
+        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
+        mock_scanner.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with patch("builtins.open", side_effect=[OSError("[Errno 28] No space left on device")]):
+                result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
