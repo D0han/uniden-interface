@@ -474,6 +474,21 @@ class TestImportExport:
         assert restored[0].frequency.raw == 1553125
         assert restored[0].lockout is True
 
+    def test_chirp_csv_import(self, scanner: Scanner) -> None:
+        chirp_csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,"
+            "cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,"
+            "Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            "0,TestCh,155.312500,,0.000000,Tone,103.5,103.5,023,NN,"
+            "FM,5.00,,,,,,\n"
+        )
+        channels = scanner.import_channels_chirp_csv(chirp_csv)
+        assert len(channels) == 1
+        assert channels[0].name == "TestCh"
+        assert channels[0].frequency.raw == 1553125
+        assert channels[0].ctcss_dcs == 77
+        assert channels[0].modulation == Modulation.FM
+
     def test_json_roundtrip(self, scanner: Scanner) -> None:
         channels = [
             Channel(

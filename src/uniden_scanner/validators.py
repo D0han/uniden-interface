@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from uniden_scanner.exceptions import ValidationError
 
+FREQ_MIN_RAW = 250000   # 25.0000 MHz
+FREQ_MAX_RAW = 5120000  # 512.0000 MHz
 VALID_DELAYS = {-10, -5, 0, 1, 2, 3, 4, 5}
 
 
@@ -39,8 +41,10 @@ def validate_channel_name(name: str) -> None:
 
 def validate_frequency_range(freq: int) -> None:
     """Validate raw frequency integer (in Hz / 100, i.e. 25.0000 MHz = 250000)."""
-    if freq != 0 and not 250000 <= freq <= 5120000:
-        raise ValidationError(f"Frequency must be 0 (empty) or 250000-5120000, got {freq}")
+    if freq != 0 and not FREQ_MIN_RAW <= freq <= FREQ_MAX_RAW:
+        raise ValidationError(
+            f"Frequency must be 0 (empty) or {FREQ_MIN_RAW}-{FREQ_MAX_RAW}, got {freq}"
+        )
 
 
 def validate_delay(delay: int) -> None:

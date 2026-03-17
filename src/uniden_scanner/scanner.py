@@ -349,8 +349,11 @@ class Scanner:
     ) -> None:
         """Upload channels to the scanner."""
         self._ensure_program_mode()
-        total = len(channels)
-        for i, ch in enumerate(channels, 1):
+        total = (
+            sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
+        )
+        uploaded = 0
+        for ch in channels:
             if skip_empty and ch.is_empty:
                 continue
             validate_channel_index(ch.index)
@@ -359,8 +362,9 @@ class Scanner:
                 validate_channel_name(ch.name)
                 validate_delay(ch.delay)
             self._protocol.execute("CIN", ch.to_wire_params())
+            uploaded += 1
             if progress_callback:
-                progress_callback(i, total)
+                progress_callback(uploaded, total)
 
     # --- Import/Export ---
 

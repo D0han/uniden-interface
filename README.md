@@ -42,7 +42,9 @@ with Scanner.connect("/dev/ttyACM0") as s:
 
 | Method | Description |
 |--------|-------------|
-| `Scanner.connect(port)` | Connect via serial port |
+| `Scanner.connect(port, baudrate=9600, timeout=2.0)` | Connect via serial port |
+| `close()` | Close connection (exits program mode if active) |
+| `program_mode()` | Context manager for explicit program mode batching |
 | `get_model()` / `get_version()` | Scanner info |
 | `get_volume()` / `set_volume(0-15)` | Volume control |
 | `get_squelch()` / `set_squelch(0-15)` | Squelch control |

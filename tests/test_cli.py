@@ -77,6 +77,25 @@ class TestCLI:
         assert "8" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_chirp_format(self, mock_connect: MagicMock) -> None:
+        mock_scanner = MagicMock()
+        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
+        mock_scanner.__exit__ = MagicMock(return_value=False)
+        mock_scanner.import_channels_chirp_csv.return_value = [MagicMock()]
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("test.csv", "w") as f:
+                f.write("fake chirp csv")
+            result = runner.invoke(
+                main, ["-p", "/dev/test", "upload", "test.csv", "--format", "chirp"]
+            )
+        assert result.exit_code == 0
+        mock_scanner.import_channels_chirp_csv.assert_called_once()
+        mock_scanner.upload_channels.assert_called_once()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_set(self, mock_connect: MagicMock) -> None:
         mock_scanner = MagicMock()
         mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
@@ -94,7 +113,9 @@ class TestCLIErrors:
     def test_transport_error_shows_hint(self, mock_connect: MagicMock) -> None:
         from uniden_scanner.exceptions import TransportError
 
-        mock_connect.side_effect = TransportError("Failed to open /dev/ttyACM0: [Errno 2] No such file or directory")
+        mock_connect.side_effect = TransportError(
+            "Failed to open /dev/ttyACM0: [Errno 2] No such file or directory"
+        )
 
         runner = CliRunner()
         result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
@@ -140,8 +161,10 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with patch("builtins.open", side_effect=[OSError("[Errno 28] No space left on device")]):
-                result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
+        with runner.isolated_filesystem(), patch(
+            "builtins.open",
+            side_effect=[OSError("[Errno 28] No space left on device")],
+        ):
+            result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
         assert result.exit_code == 1
         assert "Error:" in result.output

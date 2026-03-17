@@ -73,6 +73,28 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         channels = import_chirp_csv(SAMPLE_CSV)
         assert channels[0].ctcss_dcs == 0
 
+    def test_unsupported_ctcss_warns(self, capsys):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadTone,146.520000,,0.000000,Tone,60.0,60.0,023,NN,FM,5.00,,,,,,
+"""
+        channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+        captured = capsys.readouterr()
+        assert "unsupported CTCSS tone" in captured.err
+        assert "BadTone" in captured.err
+
+    def test_unsupported_dcs_warns(self, capsys):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadDCS,146.520000,,0.000000,DTCS,88.5,88.5,999,NN,FM,5.00,,,,,,
+"""
+        channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+        captured = capsys.readouterr()
+        assert "unsupported DCS code" in captured.err
+        assert "BadDCS" in captured.err
+
     def test_default_delay_and_priority(self):
         channels = import_chirp_csv(SAMPLE_CSV)
         for ch in channels:
