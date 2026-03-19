@@ -4,6 +4,14 @@ Python library for Uniden BC125AT / UBC125XLT / UBC126AT scanner serial communic
 
 Implements the complete BC125AT protocol specification (24 commands).
 
+## Supported Models
+
+- **BC125AT** — Uniden Bearcat 125AT (North America)
+- **UBC125XLT** — Uniden UBC125XLT (Europe/international)
+- **UBC126AT** — Uniden UBC126AT (Australia)
+
+All three models share the same serial protocol and are fully interchangeable from this library's perspective.
+
 ## Installation
 
 ```bash
@@ -204,6 +212,204 @@ uniden-scanner upload uv5r.csv --format chirp
 
 Empty channels are skipped by default. Use the file you downloaded, edit it, then upload.
 
+#### `set-channel INDEX [OPTIONS]` — Modify a channel's settings
+
+Reads the channel, applies the specified changes, and writes it back. Only the options you provide are changed.
+
+```bash
+# Set frequency and name
+uniden-scanner set-channel 1 --frequency 155.3125 --name "Police Dispatch"
+
+# Change modulation and enable priority
+uniden-scanner set-channel 5 --modulation NFM --priority
+
+# Disable lockout
+uniden-scanner set-channel 10 --no-lockout
+```
+
+| Option | Description |
+|--------|-------------|
+| `--frequency MHZ` | Frequency in MHz |
+| `--name TEXT` | Channel name (max 16 characters) |
+| `--modulation` | `AUTO`, `AM`, `FM`, or `NFM` |
+| `--ctcss-dcs CODE` | CTCSS/DCS tone code (integer) |
+| `--delay` | `-10`, `-5`, `0`, `1`, `2`, `3`, `4`, or `5` seconds |
+| `--lockout / --no-lockout` | Lock out channel from scanning |
+| `--priority / --no-priority` | Mark channel as priority |
+
+#### `delete-channel INDEX` — Delete a channel
+
+```bash
+uniden-scanner delete-channel 42
+```
+
+#### `clear-memory` — Clear all 500 channels
+
+```bash
+# Prompts for confirmation
+uniden-scanner clear-memory
+
+# Skip confirmation
+uniden-scanner clear-memory --yes
+```
+
+#### `backlight [MODE]` — Get or set backlight mode
+
+```bash
+# Get current mode
+uniden-scanner backlight
+
+# Set mode
+uniden-scanner backlight keypress
+```
+
+Modes: `off`, `on`, `keypress`, `squelch`, `key-squelch`
+
+#### `contrast [LEVEL]` — Get or set display contrast (1–15)
+
+```bash
+uniden-scanner contrast
+uniden-scanner contrast 10
+```
+
+#### `charge-time [HOURS]` — Get or set battery charge time (1–16)
+
+```bash
+uniden-scanner charge-time
+uniden-scanner charge-time 14
+```
+
+#### `priority [MODE]` — Get or set priority mode
+
+```bash
+uniden-scanner priority
+uniden-scanner priority plus-on
+```
+
+Modes: `off`, `on`, `plus-on`, `do-not-disturb`
+
+#### `weather-alert [STATE]` — Get or set weather alert priority
+
+```bash
+uniden-scanner weather-alert
+uniden-scanner weather-alert on
+```
+
+States: `on`, `off`
+
+#### `keypad [OPTIONS]` — Get or set keypad lock and beep
+
+```bash
+# Show current settings
+uniden-scanner keypad
+
+# Enable lock, disable beep
+uniden-scanner keypad --lock --no-beep
+```
+
+| Option | Description |
+|--------|-------------|
+| `--lock / --no-lock` | Enable or disable keypad lock |
+| `--beep / --no-beep` | Enable or disable keypad beep |
+
+#### `search-settings [OPTIONS]` — Get or set search settings
+
+```bash
+# Show current settings
+uniden-scanner search-settings
+
+# Set delay and direction
+uniden-scanner search-settings --delay 2 --forward
+```
+
+| Option | Description |
+|--------|-------------|
+| `--delay` | `-10`, `-5`, `0`, `1`, `2`, `3`, `4`, or `5` seconds |
+| `--forward / --reverse` | Search direction |
+
+#### `close-call [OPTIONS]` — Get or set Close Call settings
+
+```bash
+# Show current settings
+uniden-scanner close-call
+
+# Set mode and enable beep
+uniden-scanner close-call --mode priority --beep
+
+# Set band enables (5 characters: 1=on, 0=off)
+uniden-scanner close-call --bands 11111
+```
+
+| Option | Description |
+|--------|-------------|
+| `--mode` | `off`, `priority`, or `do-not-disturb` |
+| `--beep / --no-beep` | Enable or disable alert beep |
+| `--light / --no-light` | Enable or disable alert light |
+| `--bands` | 5-char bitmask (e.g. `11111`) |
+
+#### `channel-groups [MASK]` — Get or set channel group bitmask
+
+```bash
+# Show current groups
+uniden-scanner channel-groups
+
+# Enable groups 1-5, disable 6-10
+uniden-scanner channel-groups 1111100000
+```
+
+The mask is a 10-character string of `0` and `1`. At least one group must be enabled.
+
+#### `service-groups [MASK]` — Get or set service search group bitmask
+
+```bash
+uniden-scanner service-groups
+uniden-scanner service-groups 1111111111
+```
+
+Same format as `channel-groups`.
+
+#### `custom-groups [MASK]` — Get or set custom search group bitmask
+
+```bash
+uniden-scanner custom-groups
+uniden-scanner custom-groups 1100000000
+```
+
+Same format as `channel-groups`.
+
+#### `custom-search INDEX [LOW HIGH]` — Get or set custom search frequency range
+
+```bash
+# Show range 1
+uniden-scanner custom-search 1
+
+# Set range 1 to 144-148 MHz
+uniden-scanner custom-search 1 144.0000 148.0000
+```
+
+Both `LOW` and `HIGH` must be provided together (in MHz), or omitted to show the current range.
+
+#### `lockout` — Manage global frequency lockout list
+
+The `lockout` command is a subcommand group with three sub-commands:
+
+```bash
+# List all locked-out frequencies
+uniden-scanner lockout list
+
+# Lock out a frequency
+uniden-scanner lockout add 155.0000
+
+# Remove a frequency from lockout
+uniden-scanner lockout remove 155.0000
+```
+
+| Sub-command | Description |
+|-------------|-------------|
+| `lockout list` | Show all locked-out frequencies |
+| `lockout add FREQ` | Add a frequency (MHz) to the lockout list |
+| `lockout remove FREQ` | Remove a frequency (MHz) from the lockout list |
+
 ### Importing from CHIRP (Baofeng UV-5R)
 
 [CHIRP](https://chirp.danplanet.com/) is a popular open-source radio programming tool. You can
@@ -260,7 +466,23 @@ index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priori
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/ -v --cov=uniden_scanner
-ruff check src/ tests/
-mypy --strict src/uniden_scanner/
+```
+
+### Makefile targets
+
+| Target | Description |
+|--------|-------------|
+| `make test` | Run all tests |
+| `make test-cov` | Run tests with coverage report |
+| `make lint` | Lint with `ruff` |
+| `make typecheck` | Type-check with `mypy --strict` |
+| `make format` | Auto-format code (`ruff format` + `ruff check --fix`) |
+| `make check-docs` | Verify README documents all CLI commands |
+| `make check` | Run `lint` + `typecheck` + `test` + `check-docs` |
+| `make all` | Auto-format, then run all checks |
+
+Run `make check` to validate everything before committing:
+
+```bash
+make check
 ```
