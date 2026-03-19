@@ -7,6 +7,29 @@ from unittest.mock import MagicMock, patch
 from click.testing import CliRunner
 
 from uniden_scanner.cli import main
+from uniden_scanner.models import (
+    BacklightMode,
+    Channel,
+    CloseCallMode,
+    CloseCallSettings,
+    CustomSearchGroup,
+    CustomSearchRange,
+    Frequency,
+    KeypadSettings,
+    Modulation,
+    PriorityMode,
+    ScannerGroup,
+    SearchSettings,
+    ServiceSearchGroup,
+)
+
+
+def _make_mock_scanner(**kwargs: object) -> MagicMock:
+    """Return a mock scanner configured as a context manager."""
+    mock = MagicMock(**kwargs)
+    mock.__enter__ = MagicMock(return_value=mock)
+    mock.__exit__ = MagicMock(return_value=False)
+    return mock
 
 
 class TestCLI:
@@ -50,11 +73,9 @@ class TestCLI:
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_info_command(self, mock_connect: MagicMock) -> None:
-        mock_scanner = MagicMock()
+        mock_scanner = _make_mock_scanner()
         mock_scanner.get_model.return_value = "BC125AT"
         mock_scanner.get_version.return_value = "1.01.00"
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
@@ -65,10 +86,8 @@ class TestCLI:
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_get(self, mock_connect: MagicMock) -> None:
-        mock_scanner = MagicMock()
+        mock_scanner = _make_mock_scanner()
         mock_scanner.get_volume.return_value = 8
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
@@ -78,9 +97,7 @@ class TestCLI:
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_upload_chirp_format(self, mock_connect: MagicMock) -> None:
-        mock_scanner = MagicMock()
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
+        mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_chirp_csv.return_value = [MagicMock()]
         mock_connect.return_value = mock_scanner
 
@@ -97,15 +114,625 @@ class TestCLI:
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_set(self, mock_connect: MagicMock) -> None:
-        mock_scanner = MagicMock()
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
+        mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
         result = runner.invoke(main, ["-p", "/dev/test", "volume", "5"])
         assert result.exit_code == 0
         mock_scanner.set_volume.assert_called_once_with(5)
+
+
+class TestBacklight:
+    def test_backlight_help(self) -> None:
+        result = CliRunner().invoke(main, ["backlight", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_backlight_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_backlight.return_value = BacklightMode.ALWAYS_ON
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight"])
+        assert result.exit_code == 0
+        assert "on" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_backlight_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight", "keypress"])
+        assert result.exit_code == 0
+        mock_scanner.set_backlight.assert_called_once_with(BacklightMode.KEYPRESS)
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_backlight_set_off(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight", "off"])
+        assert result.exit_code == 0
+        mock_scanner.set_backlight.assert_called_once_with(BacklightMode.ALWAYS_OFF)
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_backlight_get_squelch(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_backlight.return_value = BacklightMode.SQUELCH
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight"])
+        assert result.exit_code == 0
+        assert "squelch" in result.output
+
+
+class TestContrast:
+    def test_contrast_help(self) -> None:
+        result = CliRunner().invoke(main, ["contrast", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_contrast_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_contrast.return_value = 7
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "contrast"])
+        assert result.exit_code == 0
+        assert "7" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_contrast_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "contrast", "10"])
+        assert result.exit_code == 0
+        mock_scanner.set_contrast.assert_called_once_with(10)
+
+
+class TestChargeTime:
+    def test_charge_time_help(self) -> None:
+        result = CliRunner().invoke(main, ["charge-time", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_charge_time_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_charge_time.return_value = 12
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "charge-time"])
+        assert result.exit_code == 0
+        assert "12" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_charge_time_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "charge-time", "8"])
+        assert result.exit_code == 0
+        mock_scanner.set_charge_time.assert_called_once_with(8)
+
+
+class TestPriority:
+    def test_priority_help(self) -> None:
+        result = CliRunner().invoke(main, ["priority", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_priority_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_priority.return_value = PriorityMode.ON
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority"])
+        assert result.exit_code == 0
+        assert "on" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_priority_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority", "do-not-disturb"])
+        assert result.exit_code == 0
+        mock_scanner.set_priority.assert_called_once_with(PriorityMode.DO_NOT_DISTURB)
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_priority_set_plus_on(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority", "plus-on"])
+        assert result.exit_code == 0
+        mock_scanner.set_priority.assert_called_once_with(PriorityMode.PLUS_ON)
+
+
+class TestWeatherAlert:
+    def test_weather_alert_help(self) -> None:
+        result = CliRunner().invoke(main, ["weather-alert", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_weather_alert_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_weather_alert.return_value = True
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert"])
+        assert result.exit_code == 0
+        assert "on" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_weather_alert_set_on(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert", "on"])
+        assert result.exit_code == 0
+        mock_scanner.set_weather_alert.assert_called_once_with(True)
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_weather_alert_set_off(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert", "off"])
+        assert result.exit_code == 0
+        mock_scanner.set_weather_alert.assert_called_once_with(False)
+
+
+class TestKeypad:
+    def test_keypad_help(self) -> None:
+        result = CliRunner().invoke(main, ["keypad", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad"])
+        assert result.exit_code == 0
+        assert "Lock" in result.output
+        assert "Beep" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_set_lock(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--lock"])
+        assert result.exit_code == 0
+        mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=True))
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_set_no_beep(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--no-beep"])
+        assert result.exit_code == 0
+        mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=False, beep=False))
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_set_lock_and_beep(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=False)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--lock", "--beep"])
+        assert result.exit_code == 0
+        mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=True))
+
+
+class TestSearchSettings:
+    def test_search_settings_help(self) -> None:
+        result = CliRunner().invoke(main, ["search-settings", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_search_settings_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings"])
+        assert result.exit_code == 0
+        assert "Delay" in result.output
+        assert "forward" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_search_settings_set_delay(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--delay", "5"])
+        assert result.exit_code == 0
+        mock_scanner.set_search_settings.assert_called_once_with(
+            SearchSettings(delay=5, direction=0)
+        )
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_search_settings_set_reverse(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--reverse"])
+        assert result.exit_code == 0
+        mock_scanner.set_search_settings.assert_called_once_with(
+            SearchSettings(delay=2, direction=1)
+        )
+
+
+class TestCloseCall:
+    def test_close_call_help(self) -> None:
+        result = CliRunner().invoke(main, ["close-call", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=False,
+            bands=[True] * 5,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call"])
+        assert result.exit_code == 0
+        assert "Mode" in result.output
+        assert "off" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_set_mode(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=False,
+            bands=[True] * 5,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--mode", "priority"])
+        assert result.exit_code == 0
+        called_settings = mock_scanner.set_close_call.call_args[0][0]
+        assert called_settings.mode == CloseCallMode.PRIORITY
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_set_bands(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=False,
+            bands=[True] * 5,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--bands", "10101"])
+        assert result.exit_code == 0
+        called_settings = mock_scanner.set_close_call.call_args[0][0]
+        assert called_settings.bands == [True, False, True, False, True]
+
+    def test_close_call_invalid_bands(self) -> None:
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--bands", "123"])
+        assert result.exit_code != 0
+
+
+class TestChannelGroups:
+    def test_channel_groups_help(self) -> None:
+        result = CliRunner().invoke(main, ["channel-groups", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_channel_group.return_value = ScannerGroup(groups=[True] * 10)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups"])
+        assert result.exit_code == 0
+        assert "Groups" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "1010101010"])
+        assert result.exit_code == 0
+        expected = ScannerGroup(
+            groups=[True, False, True, False, True, False, True, False, True, False]
+        )
+        mock_scanner.set_channel_group.assert_called_once_with(expected)
+
+    def test_channel_groups_invalid_mask(self) -> None:
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "11111"])
+        assert result.exit_code != 0
+
+    def test_channel_groups_all_zero(self) -> None:
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "0000000000"])
+        assert result.exit_code != 0
+
+
+class TestServiceGroups:
+    def test_service_groups_help(self) -> None:
+        result = CliRunner().invoke(main, ["service-groups", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_service_groups_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_service_search_group.return_value = ServiceSearchGroup(groups=[True] * 10)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "service-groups"])
+        assert result.exit_code == 0
+        assert "Groups" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_service_groups_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "service-groups", "1111100000"])
+        assert result.exit_code == 0
+        mock_scanner.set_service_search_group.assert_called_once()
+
+
+class TestCustomGroups:
+    def test_custom_groups_help(self) -> None:
+        result = CliRunner().invoke(main, ["custom-groups", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_custom_groups_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_custom_search_group.return_value = CustomSearchGroup(groups=[True] * 10)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-groups"])
+        assert result.exit_code == 0
+        assert "Groups" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_custom_groups_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-groups", "1000000001"])
+        assert result.exit_code == 0
+        mock_scanner.set_custom_search_group.assert_called_once()
+
+
+class TestCustomSearch:
+    def test_custom_search_help(self) -> None:
+        result = CliRunner().invoke(main, ["custom-search", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_custom_search_get(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_custom_search_range.return_value = CustomSearchRange(
+            index=1,
+            lower=Frequency.from_mhz("108.0"),
+            upper=Frequency.from_mhz("137.0"),
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-search", "1"])
+        assert result.exit_code == 0
+        assert "Range 1" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_custom_search_set(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(
+            main, ["-p", "/dev/test", "custom-search", "3", "108.0", "137.0"]
+        )
+        assert result.exit_code == 0
+        called_range = mock_scanner.set_custom_search_range.call_args[0][0]
+        assert called_range.index == 3
+        assert called_range.lower == Frequency.from_mhz("108.0")
+        assert called_range.upper == Frequency.from_mhz("137.0")
+
+    def test_custom_search_only_one_freq_fails(self) -> None:
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-search", "1", "108.0"])
+        assert result.exit_code != 0
+
+
+class TestSetChannel:
+    def test_set_channel_help(self) -> None:
+        result = CliRunner().invoke(main, ["set-channel", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_set_channel_name_only(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        ch = Channel(
+            index=5,
+            name="OLD",
+            frequency=Frequency.from_mhz("155.3125"),
+            modulation=Modulation.FM,
+            ctcss_dcs=0,
+            delay=2,
+            lockout=False,
+            priority=False,
+        )
+        mock_scanner.get_channel.return_value = ch
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "set-channel", "5", "--name", "FIRE"])
+        assert result.exit_code == 0
+        called_ch = mock_scanner.set_channel.call_args[0][0]
+        assert called_ch.name == "FIRE"
+        assert called_ch.frequency == Frequency.from_mhz("155.3125")
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_set_channel_frequency(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        ch = Channel(
+            index=1,
+            name="TEST",
+            frequency=Frequency.from_mhz("100.0"),
+            modulation=Modulation.AUTO,
+            ctcss_dcs=0,
+            delay=2,
+            lockout=False,
+            priority=False,
+        )
+        mock_scanner.get_channel.return_value = ch
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(
+            main, ["-p", "/dev/test", "set-channel", "1", "--frequency", "155.3125"]
+        )
+        assert result.exit_code == 0
+        called_ch = mock_scanner.set_channel.call_args[0][0]
+        assert called_ch.frequency == Frequency.from_mhz("155.3125")
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_set_channel_lockout(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        ch = Channel(
+            index=2,
+            name="",
+            frequency=Frequency.from_mhz("155.0"),
+            modulation=Modulation.FM,
+            ctcss_dcs=0,
+            delay=2,
+            lockout=False,
+            priority=False,
+        )
+        mock_scanner.get_channel.return_value = ch
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "set-channel", "2", "--lockout"])
+        assert result.exit_code == 0
+        called_ch = mock_scanner.set_channel.call_args[0][0]
+        assert called_ch.lockout is True
+
+
+class TestDeleteChannel:
+    def test_delete_channel_help(self) -> None:
+        result = CliRunner().invoke(main, ["delete-channel", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_delete_channel(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "delete-channel", "42"])
+        assert result.exit_code == 0
+        mock_scanner.delete_channel.assert_called_once_with(42)
+
+
+class TestClearMemory:
+    def test_clear_memory_help(self) -> None:
+        result = CliRunner().invoke(main, ["clear-memory", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_clear_memory_with_yes_flag(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory", "--yes"])
+        assert result.exit_code == 0
+        mock_scanner.clear_all_memory.assert_called_once()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_clear_memory_prompt_yes(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory"], input="y\n")
+        assert result.exit_code == 0
+        mock_scanner.clear_all_memory.assert_called_once()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_clear_memory_prompt_no(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory"], input="n\n")
+        assert result.exit_code != 0
+        mock_scanner.clear_all_memory.assert_not_called()
+
+
+class TestLockout:
+    def test_lockout_help(self) -> None:
+        result = CliRunner().invoke(main, ["lockout", "--help"])
+        assert result.exit_code == 0
+
+    def test_lockout_list_help(self) -> None:
+        result = CliRunner().invoke(main, ["lockout", "list", "--help"])
+        assert result.exit_code == 0
+
+    def test_lockout_add_help(self) -> None:
+        result = CliRunner().invoke(main, ["lockout", "add", "--help"])
+        assert result.exit_code == 0
+
+    def test_lockout_remove_help(self) -> None:
+        result = CliRunner().invoke(main, ["lockout", "remove", "--help"])
+        assert result.exit_code == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_lockout_list(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_global_lockout_frequencies.return_value = [
+            Frequency.from_mhz("155.3125"),
+            Frequency.from_mhz("162.4"),
+        ]
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "list"])
+        assert result.exit_code == 0
+        assert "155.3125" in result.output
+        assert "162.4" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_lockout_list_empty(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_global_lockout_frequencies.return_value = []
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "list"])
+        assert result.exit_code == 0
+        assert "No locked" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_lockout_add(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "add", "155.3125"])
+        assert result.exit_code == 0
+        mock_scanner.lock_frequency.assert_called_once_with(Frequency.from_mhz("155.3125"))
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_lockout_remove(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "remove", "155.3125"])
+        assert result.exit_code == 0
+        mock_scanner.unlock_frequency.assert_called_once_with(Frequency.from_mhz("155.3125"))
 
 
 class TestCLIErrors:
@@ -139,10 +766,8 @@ class TestCLIErrors:
     def test_command_error_shows_hint(self, mock_connect: MagicMock) -> None:
         from uniden_scanner.exceptions import CommandError
 
-        mock_scanner = MagicMock()
+        mock_scanner = _make_mock_scanner()
         mock_scanner.get_model.side_effect = CommandError("Scanner returned ERR for command MDL")
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
@@ -153,11 +778,9 @@ class TestCLIErrors:
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_oserror_on_download(self, mock_connect: MagicMock) -> None:
-        mock_scanner = MagicMock()
+        mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = []
         mock_scanner.export_channels_csv.return_value = ""
-        mock_scanner.__enter__ = MagicMock(return_value=mock_scanner)
-        mock_scanner.__exit__ = MagicMock(return_value=False)
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
