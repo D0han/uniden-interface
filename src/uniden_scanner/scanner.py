@@ -369,7 +369,8 @@ class Scanner:
 
     # --- Import/Export ---
 
-    def export_channels_csv(self, channels: list[Channel]) -> str:
+    @staticmethod
+    def export_channels_csv(channels: list[Channel]) -> str:
         """Export channels to CSV string."""
         output = io.StringIO()
         writer = csv.writer(output)
@@ -391,7 +392,8 @@ class Scanner:
             ])
         return output.getvalue()
 
-    def import_channels_csv(self, csv_text: str) -> list[Channel]:
+    @staticmethod
+    def import_channels_csv(csv_text: str) -> list[Channel]:
         """Import channels from CSV string."""
         reader = csv.DictReader(io.StringIO(csv_text))
         channels: list[Channel] = []
@@ -409,16 +411,19 @@ class Scanner:
             channels.append(ch)
         return channels
 
-    def export_channels_json(self, channels: list[Channel]) -> str:
+    @staticmethod
+    def export_channels_json(channels: list[Channel]) -> str:
         """Export channels to JSON string."""
         data = [channel_to_dict(ch) for ch in channels]
         return json.dumps(data, indent=2)
 
-    def import_channels_json(self, json_text: str) -> list[Channel]:
+    @staticmethod
+    def import_channels_json(json_text: str) -> list[Channel]:
         """Import channels from JSON string."""
         data: list[dict[str, Any]] = json.loads(json_text)
         return [channel_from_dict(d) for d in data]
 
-    def import_channels_chirp_csv(self, csv_text: str) -> list[Channel]:
+    @staticmethod
+    def import_channels_chirp_csv(csv_text: str) -> list[Channel]:
         """Import channels from a CHIRP CSV export."""
         return import_chirp_csv(csv_text)

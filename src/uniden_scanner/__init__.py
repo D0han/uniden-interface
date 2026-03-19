@@ -1,5 +1,7 @@
 """Uniden BC125AT/UBC125XLT/UBC126AT scanner Python library."""
 
+from importlib.metadata import version
+
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
@@ -21,11 +23,14 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
 from uniden_scanner.scanner import Scanner
 from uniden_scanner.transport import MockTransport, SerialTransport
+
+__version__ = version("uniden-scanner")
 
 __all__ = [
     "BacklightMode",
@@ -45,10 +50,12 @@ __all__ = [
     "ProgramModeError",
     "Scanner",
     "ScannerGroup",
+    "SearchDirection",
     "SearchSettings",
     "SerialTransport",
     "ServiceSearchGroup",
     "TransportError",
     "UnidenError",
     "ValidationError",
+    "__version__",
 ]

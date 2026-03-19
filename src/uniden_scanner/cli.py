@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -25,6 +26,7 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -161,33 +163,42 @@ def channel(ctx: click.Context, index: int) -> None:
 @click.option("--format", "-f", "fmt", type=click.Choice(["csv", "json"]), default="csv")
 @click.pass_context
 def download(ctx: click.Context, output: str, fmt: str) -> None:
-    """Download all channels to file."""
+    """Download all channels to file (use '-' for stdout)."""
+    is_stdout = output == "-"
     with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
 
         def progress(current: int, total: int) -> None:
-            click.echo(f"\rDownloading {current}/{total}...", nl=False)
+            click.echo(f"\rDownloading {current}/{total}...", nl=False, err=is_stdout)
 
         channels = s.download_all_channels(progress_callback=progress)
-        click.echo()
+        click.echo(err=is_stdout)
 
         text = (
             s.export_channels_csv(channels) if fmt == "csv" else s.export_channels_json(channels)
         )
 
-        with open(output, "w") as f:
-            f.write(text)
-        click.echo(f"Saved {len(channels)} channels to {output}")
+        if is_stdout:
+            click.echo(text, nl=False)
+        else:
+            with open(output, "w") as f:
+                f.write(text)
+            click.echo(f"Saved {len(channels)} channels to {output}")
 
 
 @main.command()
-@click.argument("input_file", type=click.Path(exists=True))
+@click.argument("input_file", type=click.Path())
 @click.option("--format", "-f", "fmt", type=click.Choice(["csv", "json", "chirp"]), default="csv")
 @click.pass_context
 def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
-    """Upload channels from file."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    """Upload channels from file (use '-' for stdin)."""
+    if input_file == "-":
+        text = click.get_text_stream("stdin").read()
+    elif not os.path.exists(input_file):
+        raise click.BadParameter(f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'")
+    else:
         with open(input_file) as f:
             text = f.read()
+    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
 
         if fmt == "csv":
             channels = s.import_channels_csv(text)
@@ -315,9 +326,9 @@ def search_settings(ctx: click.Context, delay: str | None, direction: int | None
         else:
             current = s.get_search_settings()
             new_delay = int(delay) if delay is not None else current.delay
-            new_direction = direction if direction is not None else current.direction
-            s.set_search_settings(SearchSettings(delay=new_delay, direction=new_direction))
-            dir_str = "reverse" if new_direction else "forward"
+            new_dir = SearchDirection(direction) if direction is not None else current.direction
+            s.set_search_settings(SearchSettings(delay=new_delay, direction=new_dir))
+            dir_str = "reverse" if new_dir else "forward"
             click.echo(f"Search settings updated: delay={new_delay}, direction={dir_str}")
 
 
@@ -442,7 +453,8 @@ def custom_search(
             click.echo(f"Range {index}: {r.lower} - {r.upper} MHz")
         else:
             lower = Frequency.from_mhz(low_mhz)
-            upper = Frequency.from_mhz(high_mhz)  # type: ignore[arg-type]
+            assert high_mhz is not None
+            upper = Frequency.from_mhz(high_mhz)
             s.set_custom_search_range(CustomSearchRange(index=index, lower=lower, upper=upper))
             click.echo(f"Range {index} set to {low_mhz} - {high_mhz} MHz")
 

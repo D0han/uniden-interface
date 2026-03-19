@@ -26,6 +26,7 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -323,9 +324,14 @@ class TestHardwareSearchSettings:
     def test_search_settings_roundtrip(self, hw_scanner: Scanner) -> None:
         with hw_scanner.program_mode():
             original = hw_scanner.get_search_settings()
+            new_dir = (
+                SearchDirection.FORWARD
+                if original.direction != SearchDirection.FORWARD
+                else SearchDirection.REVERSE
+            )
             new_settings = SearchSettings(
                 delay=2 if original.delay != 2 else 3,
-                direction=0 if original.direction != 0 else 1,
+                direction=new_dir,
             )
             hw_scanner.set_search_settings(new_settings)
             read_back = hw_scanner.get_search_settings()

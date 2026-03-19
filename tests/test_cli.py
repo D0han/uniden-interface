@@ -19,6 +19,7 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -340,7 +341,9 @@ class TestSearchSettings:
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_get(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
-        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_scanner.get_search_settings.return_value = SearchSettings(
+            delay=2, direction=SearchDirection.FORWARD
+        )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings"])
@@ -351,25 +354,29 @@ class TestSearchSettings:
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_set_delay(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
-        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_scanner.get_search_settings.return_value = SearchSettings(
+            delay=2, direction=SearchDirection.FORWARD
+        )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--delay", "5"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=5, direction=0)
+            SearchSettings(delay=5, direction=SearchDirection.FORWARD)
         )
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_set_reverse(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
-        mock_scanner.get_search_settings.return_value = SearchSettings(delay=2, direction=0)
+        mock_scanner.get_search_settings.return_value = SearchSettings(
+            delay=2, direction=SearchDirection.FORWARD
+        )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--reverse"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=2, direction=1)
+            SearchSettings(delay=2, direction=SearchDirection.REVERSE)
         )
 
 
@@ -791,3 +798,48 @@ class TestCLIErrors:
             result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
         assert result.exit_code == 1
         assert "Error:" in result.output
+
+
+class TestDownloadStdout:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_to_stdout(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.return_value = [
+            Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"),
+                    modulation=Modulation.FM, delay=2),
+        ]
+        mock_scanner.export_channels_csv.return_value = "csv-data-here"
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "download", "-"])
+        assert result.exit_code == 0
+        assert "csv-data-here" in result.output
+        # "Saved ... to ..." should NOT appear when writing to stdout
+        assert "Saved" not in result.output
+
+
+class TestUploadStdin:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_from_stdin(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.return_value = [MagicMock()]
+        mock_connect.return_value = mock_scanner
+
+        csv_data = (
+            "index,name,frequency_mhz,frequency_raw,"
+            "modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,155.3125,1553125,FM,0,2,False,False\n"
+        )
+        runner = CliRunner()
+        result = runner.invoke(
+            main, ["-p", "/dev/test", "upload", "-f", "csv", "-"], input=csv_data
+        )
+        assert result.exit_code == 0
+        mock_scanner.import_channels_csv.assert_called_once()
+        mock_scanner.upload_channels.assert_called_once()
+
+    def test_upload_nonexistent_file(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "upload", "/no/such/file.csv"])
+        assert result.exit_code != 0

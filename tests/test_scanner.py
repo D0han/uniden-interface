@@ -17,6 +17,7 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -276,13 +277,15 @@ class TestProgramCommands:
         mock_transport.queue_response("SCO,3,1")
         settings = scanner_in_prg.get_search_settings()
         assert settings.delay == 3
-        assert settings.direction == 1
+        assert settings.direction == SearchDirection.REVERSE
 
     def test_set_search_settings(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_response("SCO,OK")
-        scanner_in_prg.set_search_settings(SearchSettings(delay=2, direction=0))
+        scanner_in_prg.set_search_settings(
+            SearchSettings(delay=2, direction=SearchDirection.FORWARD)
+        )
         assert "SCO,2,0" in mock_transport.get_sent()
 
     def test_get_empty_channel(

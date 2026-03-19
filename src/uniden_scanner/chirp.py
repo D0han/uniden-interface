@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
-import sys
+import warnings
 
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
 from uniden_scanner.models import Channel, Frequency, Modulation
@@ -20,9 +20,9 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
         name = row.get("Name", "")[:16]
         freq = Frequency.from_mhz(row["Frequency"])
         if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
-            print(
-                f"Warning: skipping '{name}' ({row['Frequency']} MHz) — out of BC125AT range",
-                file=sys.stderr,
+            warnings.warn(
+                f"Skipping '{name}' ({row['Frequency']} MHz) — out of BC125AT range",
+                stacklevel=2,
             )
             continue
         tone_mode = row.get("Tone", "")
@@ -31,19 +31,19 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
             try:
                 ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('rToneFreq', '0')):.1f}")
             except ValueError:
-                print(
-                    f"Warning: channel '{name}' has unsupported CTCSS tone "
+                warnings.warn(
+                    f"Channel '{name}' has unsupported CTCSS tone "
                     f"{row.get('rToneFreq', '0')} Hz — importing without tone",
-                    file=sys.stderr,
+                    stacklevel=2,
                 )
         elif tone_mode == "DTCS":
             try:
                 ctcss_dcs = dcs_code_to_wire(int(row.get("DtcsCode", "0")))
             except ValueError:
-                print(
-                    f"Warning: channel '{name}' has unsupported DCS code "
+                warnings.warn(
+                    f"Channel '{name}' has unsupported DCS code "
                     f"{row.get('DtcsCode', '0')} — importing without tone",
-                    file=sys.stderr,
+                    stacklevel=2,
                 )
         channels.append(Channel(
             index=len(channels) + 1,

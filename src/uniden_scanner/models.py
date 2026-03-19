@@ -41,6 +41,11 @@ class Delay(enum.IntEnum):
     FIVE = 5
 
 
+class SearchDirection(enum.IntEnum):
+    FORWARD = 0
+    REVERSE = 1
+
+
 class CloseCallMode(enum.IntEnum):
     OFF = 0
     PRIORITY = 1
@@ -210,14 +215,14 @@ class SearchSettings:
     """Search/Close Call settings (SCO command)."""
 
     delay: int = 2
-    direction: int = 0
+    direction: SearchDirection = SearchDirection.FORWARD
 
     def to_wire_params(self) -> list[str]:
-        return [str(self.delay), str(self.direction)]
+        return [str(self.delay), str(self.direction.value)]
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> SearchSettings:
-        return cls(delay=int(fields[0]), direction=int(fields[1]))
+        return cls(delay=int(fields[0]), direction=SearchDirection(int(fields[1])))
 
 
 @dataclass

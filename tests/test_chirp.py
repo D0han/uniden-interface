@@ -1,6 +1,8 @@
 """Tests for CHIRP CSV import."""
 from __future__ import annotations
 
+import pytest
+
 from uniden_scanner.chirp import import_chirp_csv
 from uniden_scanner.models import Modulation
 
@@ -60,40 +62,34 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         assert channels[2].lockout is True   # Weather: Skip="S"
         assert channels[0].lockout is False  # Simplex: no skip
 
-    def test_out_of_range_skipped(self, capsys):
-        channels = import_chirp_csv(SAMPLE_CSV)
+    def test_out_of_range_skipped(self):
+        with pytest.warns(UserWarning, match="out of BC125AT range"):
+            channels = import_chirp_csv(SAMPLE_CSV)
         # OutRange (10 MHz) should be excluded
         assert all(ch.name != "OutRange" for ch in channels)
-        captured = capsys.readouterr()
-        assert "OutRange" in captured.err
-        assert "out of BC125AT range" in captured.err
 
     def test_no_tone(self):
         # Simplex has no Tone set → ctcss_dcs=0
         channels = import_chirp_csv(SAMPLE_CSV)
         assert channels[0].ctcss_dcs == 0
 
-    def test_unsupported_ctcss_warns(self, capsys):
+    def test_unsupported_ctcss_warns(self):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTone,146.520000,,0.000000,Tone,60.0,60.0,023,NN,FM,5.00,,,,,,
 """
-        channels = import_chirp_csv(csv)
+        with pytest.warns(UserWarning, match="unsupported CTCSS tone"):
+            channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
-        captured = capsys.readouterr()
-        assert "unsupported CTCSS tone" in captured.err
-        assert "BadTone" in captured.err
 
-    def test_unsupported_dcs_warns(self, capsys):
+    def test_unsupported_dcs_warns(self):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadDCS,146.520000,,0.000000,DTCS,88.5,88.5,999,NN,FM,5.00,,,,,,
 """
-        channels = import_chirp_csv(csv)
+        with pytest.warns(UserWarning, match="unsupported DCS code"):
+            channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
-        captured = capsys.readouterr()
-        assert "unsupported DCS code" in captured.err
-        assert "BadDCS" in captured.err
 
     def test_default_delay_and_priority(self):
         channels = import_chirp_csv(SAMPLE_CSV)

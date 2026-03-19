@@ -11,6 +11,7 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     ScannerGroup,
+    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
     channel_from_dict,
@@ -158,7 +159,7 @@ class TestCloseCallSettings:
 
 class TestSearchSettings:
     def test_roundtrip(self) -> None:
-        original = SearchSettings(delay=3, direction=1)
+        original = SearchSettings(delay=3, direction=SearchDirection.REVERSE)
         fields = original.to_wire_params()
         restored = SearchSettings.from_wire_fields(fields)
         assert restored.delay == original.delay
@@ -213,3 +214,11 @@ class TestChannelDictConversion:
         assert d["frequency_mhz"] == "0"
         restored = channel_from_dict(d)
         assert restored.is_empty
+
+
+class TestVersion:
+    def test_version_is_nonempty_string(self) -> None:
+        import uniden_scanner
+
+        assert isinstance(uniden_scanner.__version__, str)
+        assert len(uniden_scanner.__version__) > 0
