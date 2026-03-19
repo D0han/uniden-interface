@@ -64,6 +64,14 @@ class TestResponseParsing:
         result = protocol.execute("MDL")
         assert result == ["BC125AT"]
 
+    def test_response_without_command_echo(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # Response whose first field doesn't match the command — fields returned as-is
+        transport.queue_response("UNEXPECTED,data,here")
+        result = protocol.execute("MDL")
+        assert result == ["UNEXPECTED", "data", "here"]
+
 
 class TestErrorHandling:
     def test_err_response(self, transport: MockTransport, protocol: ProtocolHandler) -> None:

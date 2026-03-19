@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from uniden_scanner.exceptions import ValidationError
+from uniden_scanner.exceptions import ProgramModeError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -51,6 +51,15 @@ class TestLifecycle:
         scanner.close()
         assert not mock_transport.is_open
 
+    def test_close_suppresses_epg_exception(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("ERR")  # EPG will raise CommandError
+        scanner.close()  # Must not raise — uses contextlib.suppress
+        assert not mock_transport.is_open
+
 
 class TestProgramMode:
     def test_enter_exit(self, scanner: Scanner, mock_transport: MockTransport) -> None:
@@ -59,6 +68,14 @@ class TestProgramMode:
         assert scanner._in_program_mode
         mock_transport.queue_response("EPG,OK")
         scanner._exit_program_mode()
+        assert not scanner._in_program_mode
+
+    def test_enter_program_mode_raises_on_ng(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,NG")
+        with pytest.raises(ProgramModeError, match="Failed to enter program mode"):
+            scanner._enter_program_mode()
         assert not scanner._in_program_mode
 
     def test_context_manager(self, scanner: Scanner, mock_transport: MockTransport) -> None:
@@ -117,6 +134,16 @@ class TestNonProgramCommands:
     def test_set_squelch_validates(self, scanner: Scanner) -> None:
         with pytest.raises(ValidationError):
             scanner.set_squelch(-1)
+
+    def test_set_volume_boundary_min(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("VOL,OK")
+        scanner.set_volume(0)
+        assert "VOL,0" in mock_transport.get_sent()
+
+    def test_set_volume_boundary_max(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("VOL,OK")
+        scanner.set_volume(15)
+        assert "VOL,15" in mock_transport.get_sent()
 
 
 # --- Program-mode commands ---
@@ -258,6 +285,14 @@ class TestProgramCommands:
         scanner_in_prg.set_search_settings(SearchSettings(delay=2, direction=0))
         assert "SCO,2,0" in mock_transport.get_sent()
 
+    def test_get_empty_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,42,,00000000,AUTO,0,2,0,0")
+        ch = scanner_in_prg.get_channel(42)
+        assert ch.index == 42
+        assert ch.is_empty
+
     def test_get_global_lockout_frequencies(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -268,6 +303,21 @@ class TestProgramCommands:
         assert len(freqs) == 2
         assert freqs[0].raw == 1553125
         assert freqs[1].raw == 1540000
+
+    def test_get_global_lockout_frequencies_empty(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("GLF,00000000")
+        freqs = scanner_in_prg.get_global_lockout_frequencies()
+        assert freqs == []
+
+    def test_lock_frequency_validates(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.lock_frequency(Frequency(raw=100000))  # below 25 MHz min
+
+    def test_unlock_frequency_validates(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.unlock_frequency(Frequency(raw=9999999))  # above 512 MHz max
 
     def test_lock_frequency(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -447,6 +497,32 @@ class TestBulkOperations:
         mock_transport.queue_response("CIN,OK", "CIN,OK")
         scanner_in_prg.upload_channels(channels, skip_empty=False)
         assert len(mock_transport.get_sent()) == 2
+
+    def test_upload_channels_with_progress(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(index=i, name=f"Ch{i}", frequency=Frequency.from_mhz("155.3125"),
+                    modulation=Modulation.FM, delay=2)
+            for i in range(1, 4)
+        ]
+        for _ in channels:
+            mock_transport.queue_response("CIN,OK")
+        progress: list[tuple[int, int]] = []
+        scanner_in_prg.upload_channels(channels, skip_empty=True,
+                                        progress_callback=lambda c, t: progress.append((c, t)))
+        assert len(progress) == 3
+        assert progress[0] == (1, 3)
+        assert progress[-1] == (3, 3)
+
+    def test_upload_empty_list(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        progress: list[tuple[int, int]] = []
+        scanner_in_prg.upload_channels([], skip_empty=True,
+                                        progress_callback=lambda c, t: progress.append((c, t)))
+        assert mock_transport.get_sent() == []
+        assert progress == []
 
 
 # --- Import/Export ---

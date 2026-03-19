@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from uniden_scanner.chirp import import_chirp_csv
-from uniden_scanner.exceptions import ProgramModeError
+from uniden_scanner.exceptions import CommandNotAvailableError, ProgramModeError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -77,9 +77,10 @@ class Scanner:
     # --- Program mode management ---
 
     def _enter_program_mode(self) -> None:
-        result = self._protocol.execute("PRG")
-        if result and result[0] == "NG":
-            raise ProgramModeError("Failed to enter program mode")
+        try:
+            self._protocol.execute("PRG")
+        except CommandNotAvailableError as exc:
+            raise ProgramModeError("Failed to enter program mode") from exc
         self._in_program_mode = True
 
     def _exit_program_mode(self) -> None:

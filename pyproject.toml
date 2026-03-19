@@ -31,6 +31,9 @@ packages = ["src/uniden_scanner"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+markers = [
+    "hardware: marks tests requiring a real scanner connected via serial port (deselect with -m 'not hardware')",
+]
 
 [tool.mypy]
 strict = true

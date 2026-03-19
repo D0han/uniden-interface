@@ -3,7 +3,7 @@
 import pytest
 
 from uniden_scanner.exceptions import TransportError
-from uniden_scanner.transport import MockTransport
+from uniden_scanner.transport import MockTransport, SerialTransport, Transport
 
 
 class TestMockTransport:
@@ -64,3 +64,11 @@ class TestMockTransport:
         assert t.get_sent() == []
         with pytest.raises(TransportError, match="No queued"):
             t.read_until(b"\r")
+
+
+class TestProtocolCompliance:
+    def test_mock_transport_satisfies_protocol(self) -> None:
+        assert isinstance(MockTransport(), Transport)
+
+    def test_serial_transport_satisfies_protocol(self) -> None:
+        assert isinstance(SerialTransport("/dev/null", 9600, 1.0), Transport)
