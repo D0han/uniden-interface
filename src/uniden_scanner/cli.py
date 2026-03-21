@@ -21,6 +21,7 @@ from uniden_scanner.models import (
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -153,7 +154,7 @@ def channel(ctx: click.Context, index: int) -> None:
             click.echo(f"Channel {index}: {ch.name or '(no name)'}")
             click.echo(f"  Frequency: {ch.frequency} MHz")
             click.echo(f"  Modulation: {ch.modulation.value}")
-            click.echo(f"  Delay: {ch.delay}")
+            click.echo(f"  Delay: {ch.delay.value}")
             click.echo(f"  Lockout: {ch.lockout}")
             click.echo(f"  Priority: {ch.priority}")
 
@@ -173,9 +174,7 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
         channels = s.download_all_channels(progress_callback=progress)
         click.echo(err=is_stdout)
 
-        text = (
-            s.export_channels_csv(channels) if fmt == "csv" else s.export_channels_json(channels)
-        )
+        text = s.export_channels_csv(channels) if fmt == "csv" else s.export_channels_json(channels)
 
         if is_stdout:
             click.echo(text, nl=False)
@@ -199,7 +198,6 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
         with open(input_file) as f:
             text = f.read()
     with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
-
         if fmt == "csv":
             channels = s.import_channels_csv(text)
         elif fmt == "json":
@@ -322,13 +320,14 @@ def search_settings(ctx: click.Context, delay: str | None, direction: int | None
         if delay is None and direction is None:
             current = s.get_search_settings()
             click.echo(f"Delay: {current.delay}")
-            click.echo(f"Direction: {'reverse' if current.direction else 'forward'}")
+            dir_label = "reverse" if current.direction == SearchDirection.REVERSE else "forward"
+            click.echo(f"Direction: {dir_label}")
         else:
             current = s.get_search_settings()
             new_delay = int(delay) if delay is not None else current.delay
             new_dir = SearchDirection(direction) if direction is not None else current.direction
             s.set_search_settings(SearchSettings(delay=new_delay, direction=new_dir))
-            dir_str = "reverse" if new_dir else "forward"
+            dir_str = "reverse" if new_dir == SearchDirection.REVERSE else "forward"
             click.echo(f"Search settings updated: delay={new_delay}, direction={dir_str}")
 
 
@@ -381,12 +380,14 @@ def close_call(
             new_beep = beep if beep is not None else current.alert_beep
             new_light = light if light is not None else current.alert_light
             new_bands = [c == "1" for c in bands] if bands is not None else current.bands
-            s.set_close_call(CloseCallSettings(
-                mode=new_mode,
-                alert_beep=new_beep,
-                alert_light=new_light,
-                bands=new_bands,
-            ))
+            s.set_close_call(
+                CloseCallSettings(
+                    mode=new_mode,
+                    alert_beep=new_beep,
+                    alert_light=new_light,
+                    bands=new_bands,
+                )
+            )
             click.echo("Close call settings updated")
 
 
@@ -453,7 +454,8 @@ def custom_search(
             click.echo(f"Range {index}: {r.lower} - {r.upper} MHz")
         else:
             lower = Frequency.from_mhz(low_mhz)
-            assert high_mhz is not None
+            if high_mhz is None:
+                raise click.UsageError("Provide both LOW_MHZ and HIGH_MHZ, or neither.")
             upper = Frequency.from_mhz(high_mhz)
             s.set_custom_search_range(CustomSearchRange(index=index, lower=lower, upper=upper))
             click.echo(f"Range {index} set to {low_mhz} - {high_mhz} MHz")
@@ -504,7 +506,7 @@ def set_channel(
         if ctcss_dcs is not None:
             ch.ctcss_dcs = ctcss_dcs
         if delay is not None:
-            ch.delay = int(delay)
+            ch.delay = Delay(int(delay))
         if lockout is not None:
             ch.lockout = lockout
         if prio is not None:

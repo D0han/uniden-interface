@@ -4,6 +4,7 @@ Skipped automatically when hardware is unavailable.
 All tests marked with @pytest.mark.hardware.
 Device state is fully captured before tests and restored after.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -21,6 +22,7 @@ from uniden_scanner.models import (
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -33,9 +35,7 @@ from uniden_scanner.models import (
 from uniden_scanner.scanner import Scanner
 
 VMODEM_PATH = os.path.join(os.path.expanduser("~"), "vmodem0")
-SOCAT_CMD = [
-    "socat", f"pty,link={VMODEM_PATH},waitslave", "tcp:192.168.100.13:54321"
-]
+SOCAT_CMD = ["socat", f"pty,link={VMODEM_PATH},waitslave", "tcp:192.168.100.13:54321"]
 pytestmark = pytest.mark.hardware  # all tests in file get this marker
 _socat_proc: subprocess.Popen[bytes] | None = None  # kept alive for session
 
@@ -261,7 +261,7 @@ class TestHardwareChannels:
             name="SCRATCH",
             frequency=Frequency.from_mhz("155.3125"),
             modulation=Modulation.FM,
-            delay=2,
+            delay=Delay.TWO,
         )
         with hw_scanner.program_mode():
             hw_scanner.set_channel(ch)

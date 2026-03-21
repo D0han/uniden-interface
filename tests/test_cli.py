@@ -14,6 +14,7 @@ from uniden_scanner.models import (
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -576,7 +577,7 @@ class TestSetChannel:
             frequency=Frequency.from_mhz("155.3125"),
             modulation=Modulation.FM,
             ctcss_dcs=0,
-            delay=2,
+            delay=Delay.TWO,
             lockout=False,
             priority=False,
         )
@@ -598,7 +599,7 @@ class TestSetChannel:
             frequency=Frequency.from_mhz("100.0"),
             modulation=Modulation.AUTO,
             ctcss_dcs=0,
-            delay=2,
+            delay=Delay.TWO,
             lockout=False,
             priority=False,
         )
@@ -621,7 +622,7 @@ class TestSetChannel:
             frequency=Frequency.from_mhz("155.0"),
             modulation=Modulation.FM,
             ctcss_dcs=0,
-            delay=2,
+            delay=Delay.TWO,
             lockout=False,
             priority=False,
         )
@@ -791,9 +792,12 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem(), patch(
-            "builtins.open",
-            side_effect=[OSError("[Errno 28] No space left on device")],
+        with (
+            runner.isolated_filesystem(),
+            patch(
+                "builtins.open",
+                side_effect=[OSError("[Errno 28] No space left on device")],
+            ),
         ):
             result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
         assert result.exit_code == 1
@@ -805,8 +809,13 @@ class TestDownloadStdout:
     def test_download_to_stdout(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = [
-            Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"),
-                    modulation=Modulation.FM, delay=2),
+            Channel(
+                index=1,
+                name="Test",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            ),
         ]
         mock_scanner.export_channels_csv.return_value = "csv-data-here"
         mock_connect.return_value = mock_scanner

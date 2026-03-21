@@ -18,6 +18,7 @@ from uniden_scanner.models import (
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -350,9 +351,7 @@ class Scanner:
     ) -> None:
         """Upload channels to the scanner."""
         self._ensure_program_mode()
-        total = (
-            sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
-        )
+        total = sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
         uploaded = 0
         for ch in channels:
             if skip_empty and ch.is_empty:
@@ -374,22 +373,33 @@ class Scanner:
         """Export channels to CSV string."""
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow([
-            "index", "name", "frequency_mhz", "frequency_raw",
-            "modulation", "ctcss_dcs", "delay", "lockout", "priority",
-        ])
+        writer.writerow(
+            [
+                "index",
+                "name",
+                "frequency_mhz",
+                "frequency_raw",
+                "modulation",
+                "ctcss_dcs",
+                "delay",
+                "lockout",
+                "priority",
+            ]
+        )
         for ch in channels:
-            writer.writerow([
-                ch.index,
-                ch.name,
-                str(ch.frequency.mhz) if not ch.frequency.is_empty else "0",
-                ch.frequency.raw,
-                ch.modulation.value,
-                ch.ctcss_dcs,
-                ch.delay,
-                ch.lockout,
-                ch.priority,
-            ])
+            writer.writerow(
+                [
+                    ch.index,
+                    ch.name,
+                    str(ch.frequency.mhz) if not ch.frequency.is_empty else "0",
+                    ch.frequency.raw,
+                    ch.modulation.value,
+                    ch.ctcss_dcs,
+                    ch.delay.value,
+                    ch.lockout,
+                    ch.priority,
+                ]
+            )
         return output.getvalue()
 
     @staticmethod
@@ -404,9 +414,9 @@ class Scanner:
                 frequency=Frequency(raw=int(row["frequency_raw"])),
                 modulation=Modulation(row.get("modulation", "AUTO")),
                 ctcss_dcs=int(row.get("ctcss_dcs", "0")),
-                delay=int(row.get("delay", "2")),
-                lockout=row.get("lockout", "False") == "True",
-                priority=row.get("priority", "False") == "True",
+                delay=Delay(int(row.get("delay", "2"))),
+                lockout=row.get("lockout", "").lower() in ("true", "1", "yes"),
+                priority=row.get("priority", "").lower() in ("true", "1", "yes"),
             )
             channels.append(ch)
         return channels

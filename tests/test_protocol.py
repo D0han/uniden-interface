@@ -32,9 +32,7 @@ class TestCommandFraming:
         sent = transport.get_sent()
         assert sent == ["VOL,5"]
 
-    def test_multi_param_command(
-        self, transport: MockTransport, protocol: ProtocolHandler
-    ) -> None:
+    def test_multi_param_command(self, transport: MockTransport, protocol: ProtocolHandler) -> None:
         transport.queue_response("CIN,OK")
         protocol.execute("CIN", ["1", "Test", "01553125", "FM", "0", "2", "0", "0"])
         sent = transport.get_sent()

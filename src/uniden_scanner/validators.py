@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uniden_scanner.exceptions import ValidationError
 
-FREQ_MIN_RAW = 250000   # 25.0000 MHz
+FREQ_MIN_RAW = 250000  # 25.0000 MHz
 FREQ_MAX_RAW = 5120000  # 512.0000 MHz
 VALID_DELAYS = {-10, -5, 0, 1, 2, 3, 4, 5}
 

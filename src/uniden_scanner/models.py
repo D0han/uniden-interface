@@ -94,7 +94,7 @@ class Channel:
     frequency: Frequency = field(default_factory=Frequency)
     modulation: Modulation = Modulation.AUTO
     ctcss_dcs: int = 0
-    delay: int = 2
+    delay: Delay = Delay.TWO
     lockout: bool = False
     priority: bool = False
 
@@ -110,7 +110,7 @@ class Channel:
             self.frequency.wire_format,
             self.modulation.value,
             str(self.ctcss_dcs),
-            str(self.delay),
+            str(self.delay.value),
             "1" if self.lockout else "0",
             "1" if self.priority else "0",
         ]
@@ -125,7 +125,7 @@ class Channel:
             frequency=Frequency(raw=raw_freq),
             modulation=Modulation(fields[3]),
             ctcss_dcs=int(fields[4]),
-            delay=int(fields[5]),
+            delay=Delay(int(fields[5])),
             lockout=fields[6] == "1",
             priority=fields[7] == "1",
         )
@@ -133,6 +133,8 @@ class Channel:
 
 def _parse_bitmask(wire: str, length: int = 10) -> list[bool]:
     """Parse a bitmask string like '1001100110' into a list of bools."""
+    if len(wire) < length:
+        raise ValueError(f"Expected bitmask of length {length}, got {len(wire)}")
     return [c == "1" for c in wire[:length]]
 
 
@@ -269,7 +271,7 @@ def channel_to_dict(ch: Channel) -> dict[str, Any]:
         "frequency_raw": ch.frequency.raw,
         "modulation": ch.modulation.value,
         "ctcss_dcs": ch.ctcss_dcs,
-        "delay": ch.delay,
+        "delay": ch.delay.value,
         "lockout": ch.lockout,
         "priority": ch.priority,
     }
@@ -283,7 +285,7 @@ def channel_from_dict(d: dict[str, Any]) -> Channel:
         frequency=Frequency(raw=d["frequency_raw"]),
         modulation=Modulation(d.get("modulation", "AUTO")),
         ctcss_dcs=d.get("ctcss_dcs", 0),
-        delay=d.get("delay", 2),
+        delay=Delay(d.get("delay", 2)),
         lockout=d.get("lockout", False),
         priority=d.get("priority", False),
     )

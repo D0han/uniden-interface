@@ -57,9 +57,7 @@ class ProtocolHandler:
 
         # Check for NG (not available in current mode)
         if fields and fields[-1] == "NG":
-            raise CommandNotAvailableError(
-                f"Command {command} not available in current mode"
-            )
+            raise CommandNotAvailableError(f"Command {command} not available in current mode")
 
         # OK response (setter acknowledgment)
         if fields == ["OK"]:

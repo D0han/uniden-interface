@@ -1,4 +1,5 @@
 """Tests for CHIRP CSV import."""
+
 from __future__ import annotations
 
 import pytest
@@ -32,9 +33,9 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 
     def test_mode_mapping(self):
         channels = import_chirp_csv(SAMPLE_CSV)
-        assert channels[0].modulation == Modulation.FM     # Simplex: FM
-        assert channels[1].modulation == Modulation.NFM    # Repeater: NFM
-        assert channels[3].modulation == Modulation.AM     # AirBand: AM
+        assert channels[0].modulation == Modulation.FM  # Simplex: FM
+        assert channels[1].modulation == Modulation.NFM  # Repeater: NFM
+        assert channels[3].modulation == Modulation.AM  # AirBand: AM
 
     def test_unknown_mode_maps_to_auto(self):
         csv = """\
@@ -59,7 +60,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 
     def test_skip_to_lockout(self):
         channels = import_chirp_csv(SAMPLE_CSV)
-        assert channels[2].lockout is True   # Weather: Skip="S"
+        assert channels[2].lockout is True  # Weather: Skip="S"
         assert channels[0].lockout is False  # Simplex: no skip
 
     def test_out_of_range_skipped(self):

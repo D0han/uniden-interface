@@ -7,6 +7,7 @@ from uniden_scanner.models import (
     CloseCallMode,
     CloseCallSettings,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -67,7 +68,7 @@ class TestChannel:
             frequency=Frequency.from_mhz("155.3125"),
             modulation=Modulation.FM,
             ctcss_dcs=0,
-            delay=2,
+            delay=Delay.TWO,
             lockout=False,
             priority=True,
         )
@@ -91,7 +92,7 @@ class TestChannel:
             frequency=Frequency.from_mhz("154.0000"),
             modulation=Modulation.NFM,
             ctcss_dcs=76,
-            delay=0,
+            delay=Delay.ZERO,
             lockout=True,
             priority=False,
         )
@@ -197,7 +198,7 @@ class TestChannelDictConversion:
             frequency=Frequency.from_mhz("155.3125"),
             modulation=Modulation.FM,
             ctcss_dcs=76,
-            delay=2,
+            delay=Delay.TWO,
             lockout=True,
             priority=False,
         )

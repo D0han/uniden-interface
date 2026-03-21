@@ -12,6 +12,7 @@ from uniden_scanner.models import (
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
+    Delay,
     Frequency,
     KeypadSettings,
     Modulation,
@@ -46,9 +47,7 @@ class TestLifecycle:
         sent = mock_transport.get_sent()
         assert "EPG" in sent
 
-    def test_close_when_not_in_prg(
-        self, scanner: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_close_when_not_in_prg(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         scanner.close()
         assert not mock_transport.is_open
 
@@ -151,28 +150,20 @@ class TestNonProgramCommands:
 
 
 class TestProgramCommands:
-    def test_get_backlight(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_backlight(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BLT,SQ")
         assert scanner_in_prg.get_backlight() == BacklightMode.SQUELCH
 
-    def test_set_backlight(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_backlight(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BLT,OK")
         scanner_in_prg.set_backlight(BacklightMode.KEYPRESS)
         assert "BLT,KY" in mock_transport.get_sent()
 
-    def test_get_charge_time(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_charge_time(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BSV,14")
         assert scanner_in_prg.get_charge_time() == 14
 
-    def test_set_charge_time(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_charge_time(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BSV,OK")
         scanner_in_prg.set_charge_time(8)
         assert "BSV,8" in mock_transport.get_sent()
@@ -181,37 +172,27 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.set_charge_time(0)
 
-    def test_clear_all_memory(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_clear_all_memory(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CLR,OK")
         scanner_in_prg.clear_all_memory()
         assert "CLR" in mock_transport.get_sent()
 
-    def test_get_keypad(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_keypad(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("KBP,1,0")
         kbp = scanner_in_prg.get_keypad()
         assert kbp.lock is True
         assert kbp.beep is False
 
-    def test_set_keypad(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_keypad(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("KBP,OK")
         scanner_in_prg.set_keypad(KeypadSettings(lock=False, beep=True))
         assert "KBP,0,1" in mock_transport.get_sent()
 
-    def test_get_priority(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_priority(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("PRI,2")
         assert scanner_in_prg.get_priority() == PriorityMode.PLUS_ON
 
-    def test_set_priority(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_priority(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("PRI,OK")
         scanner_in_prg.set_priority(PriorityMode.ON)
         assert "PRI,1" in mock_transport.get_sent()
@@ -232,9 +213,7 @@ class TestProgramCommands:
         scanner_in_prg.set_channel_group(grp)
         assert "SCG,1100110011" in mock_transport.get_sent()
 
-    def test_delete_channel(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_delete_channel(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("DCH,OK")
         scanner_in_prg.delete_channel(42)
         assert "DCH,42" in mock_transport.get_sent()
@@ -243,9 +222,7 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.delete_channel(0)
 
-    def test_get_channel(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_channel(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CIN,1,Police,01553125,FM,0,2,0,1")
         ch = scanner_in_prg.get_channel(1)
         assert ch.name == "Police"
@@ -253,16 +230,14 @@ class TestProgramCommands:
         assert ch.modulation == Modulation.FM
         assert ch.priority is True
 
-    def test_set_channel(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_channel(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CIN,OK")
         ch = Channel(
             index=1,
             name="Fire",
             frequency=Frequency.from_mhz("154.0000"),
             modulation=Modulation.NFM,
-            delay=2,
+            delay=Delay.TWO,
         )
         scanner_in_prg.set_channel(ch)
         assert "CIN,1,Fire,01540000,NFM,0,2,0,0" in mock_transport.get_sent()
@@ -322,32 +297,24 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.unlock_frequency(Frequency(raw=9999999))  # above 512 MHz max
 
-    def test_lock_frequency(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_lock_frequency(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("LOF,OK")
         scanner_in_prg.lock_frequency(Frequency.from_mhz("155.3125"))
         assert "LOF,01553125" in mock_transport.get_sent()
 
-    def test_unlock_frequency(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_unlock_frequency(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("ULF,OK")
         scanner_in_prg.unlock_frequency(Frequency.from_mhz("155.3125"))
         assert "ULF,01553125" in mock_transport.get_sent()
 
-    def test_get_close_call(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_close_call(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CLC,1,1,0,10110")
         cc = scanner_in_prg.get_close_call()
         assert cc.mode == CloseCallMode.PRIORITY
         assert cc.alert_beep is True
         assert cc.alert_light is False
 
-    def test_set_close_call(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_close_call(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CLC,OK")
         cc = CloseCallSettings(
             mode=CloseCallMode.OFF,
@@ -428,15 +395,11 @@ class TestProgramCommands:
         scanner_in_prg.set_weather_alert(False)
         assert "WXS,0" in mock_transport.get_sent()
 
-    def test_get_contrast(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_get_contrast(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CNT,8")
         assert scanner_in_prg.get_contrast() == 8
 
-    def test_set_contrast(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_set_contrast(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CNT,OK")
         scanner_in_prg.set_contrast(10)
         assert "CNT,10" in mock_transport.get_sent()
@@ -474,16 +437,14 @@ class TestBulkOperations:
         assert progress_calls[0] == (1, 500)
         assert progress_calls[-1] == (500, 500)
 
-    def test_upload_channels(
-        self, scanner_in_prg: Scanner, mock_transport: MockTransport
-    ) -> None:
+    def test_upload_channels(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         channels = [
             Channel(
                 index=1,
                 name="Test",
                 frequency=Frequency.from_mhz("155.3125"),
                 modulation=Modulation.FM,
-                delay=2,
+                delay=Delay.TWO,
             ),
             Channel(index=2),  # empty, should be skipped
         ]
@@ -505,15 +466,21 @@ class TestBulkOperations:
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         channels = [
-            Channel(index=i, name=f"Ch{i}", frequency=Frequency.from_mhz("155.3125"),
-                    modulation=Modulation.FM, delay=2)
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
             for i in range(1, 4)
         ]
         for _ in channels:
             mock_transport.queue_response("CIN,OK")
         progress: list[tuple[int, int]] = []
-        scanner_in_prg.upload_channels(channels, skip_empty=True,
-                                        progress_callback=lambda c, t: progress.append((c, t)))
+        scanner_in_prg.upload_channels(
+            channels, skip_empty=True, progress_callback=lambda c, t: progress.append((c, t))
+        )
         assert len(progress) == 3
         assert progress[0] == (1, 3)
         assert progress[-1] == (3, 3)
@@ -522,8 +489,9 @@ class TestBulkOperations:
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         progress: list[tuple[int, int]] = []
-        scanner_in_prg.upload_channels([], skip_empty=True,
-                                        progress_callback=lambda c, t: progress.append((c, t)))
+        scanner_in_prg.upload_channels(
+            [], skip_empty=True, progress_callback=lambda c, t: progress.append((c, t))
+        )
         assert mock_transport.get_sent() == []
         assert progress == []
 
@@ -540,7 +508,7 @@ class TestImportExport:
                 frequency=Frequency.from_mhz("155.3125"),
                 modulation=Modulation.FM,
                 ctcss_dcs=76,
-                delay=2,
+                delay=Delay.TWO,
                 lockout=True,
                 priority=False,
             ),
@@ -576,7 +544,7 @@ class TestImportExport:
                 frequency=Frequency.from_mhz("154.0000"),
                 modulation=Modulation.NFM,
                 ctcss_dcs=0,
-                delay=0,
+                delay=Delay.ZERO,
                 lockout=False,
                 priority=True,
             ),
