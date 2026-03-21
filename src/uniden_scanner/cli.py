@@ -118,6 +118,78 @@ def info(ctx: click.Context) -> None:
 
 
 @main.command()
+@click.option("--extended", "-e", is_flag=True, default=False, help="Show custom search ranges")
+@click.pass_context
+def status(ctx: click.Context, extended: bool) -> None:
+    """Show all scanner settings in one view."""
+    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+        # Scanner Info (non-program-mode)
+        click.echo("=== Scanner Info ===")
+        click.echo(f"Model:    {s.get_model()}")
+        click.echo(f"Firmware: {s.get_version()}")
+        click.echo(f"Volume:   {s.get_volume()}")
+        click.echo(f"Squelch:  {s.get_squelch()}")
+
+        # Display & Power (program-mode auto-entered)
+        click.echo()
+        click.echo("=== Display & Power ===")
+        click.echo(f"Backlight:    {_BACKLIGHT_DISPLAY[s.get_backlight()]}")
+        click.echo(f"Contrast:     {s.get_contrast()}")
+        click.echo(f"Charge time:  {s.get_charge_time()} hours")
+
+        # Keypad
+        click.echo()
+        click.echo("=== Keypad ===")
+        kp = s.get_keypad()
+        click.echo(f"Lock: {'on' if kp.lock else 'off'}")
+        click.echo(f"Beep: {'on' if kp.beep else 'off'}")
+
+        # Scanning
+        click.echo()
+        click.echo("=== Scanning ===")
+        click.echo(f"Priority:      {_PRIORITY_DISPLAY[s.get_priority()]}")
+        click.echo(f"Weather alert: {'on' if s.get_weather_alert() else 'off'}")
+        ss = s.get_search_settings()
+        click.echo(f"Search delay:  {ss.delay.value}")
+        dir_label = "reverse" if ss.direction == SearchDirection.REVERSE else "forward"
+        click.echo(f"Search dir:    {dir_label}")
+
+        # Close Call
+        click.echo()
+        click.echo("=== Close Call ===")
+        cc = s.get_close_call()
+        click.echo(f"Mode:        {_CLOSE_CALL_MODE_DISPLAY[cc.mode]}")
+        click.echo(f"Alert beep:  {'on' if cc.alert_beep else 'off'}")
+        click.echo(f"Alert light: {'on' if cc.alert_light else 'off'}")
+        click.echo(f"Bands:       {''.join('1' if b else '0' for b in cc.bands)}")
+
+        # Groups
+        click.echo()
+        click.echo("=== Groups ===")
+        click.echo(f"Channel groups: [{_format_groups(s.get_channel_group().groups)}]")
+        click.echo(f"Service groups: [{_format_groups(s.get_service_search_group().groups)}]")
+        click.echo(f"Custom groups:  [{_format_groups(s.get_custom_search_group().groups)}]")
+
+        # Custom Search Ranges (extended only)
+        if extended:
+            click.echo()
+            click.echo("=== Custom Search Ranges ===")
+            for i in range(1, 11):
+                r = s.get_custom_search_range(i)
+                click.echo(f"{i:2d}: {r.lower} - {r.upper} MHz")
+
+        # Global Lockout
+        click.echo()
+        click.echo("=== Global Lockout ===")
+        freqs = s.get_global_lockout_frequencies()
+        if not freqs:
+            click.echo("(none)")
+        else:
+            for f in freqs:
+                click.echo(f"{f} MHz")
+
+
+@main.command()
 @click.argument("level", required=False, type=int)
 @click.pass_context
 def volume(ctx: click.Context, level: int | None) -> None:

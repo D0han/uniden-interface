@@ -151,6 +151,22 @@ Model: BC125AT
 Version: Version 1.01.00
 ```
 
+#### `status` — Show all scanner settings
+
+Displays every device setting in a single organized view.
+
+```bash
+# Show all settings
+uniden-scanner status
+
+# Include custom search ranges (10 additional queries)
+uniden-scanner status --extended
+```
+
+| Option | Description |
+|--------|-------------|
+| `-e, --extended` | Also show all 10 custom search ranges |
+
 #### `volume` — Get or set volume (0–15)
 
 ```bash

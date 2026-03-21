@@ -125,6 +125,110 @@ class TestCLI:
         mock_scanner.set_volume.assert_called_once_with(5)
 
 
+def _make_status_scanner() -> MagicMock:
+    """Return a mock scanner pre-configured for the status command."""
+    mock = _make_mock_scanner()
+    mock.get_model.return_value = "BC125AT"
+    mock.get_version.return_value = "Version 1.01.00"
+    mock.get_volume.return_value = 8
+    mock.get_squelch.return_value = 3
+    mock.get_backlight.return_value = BacklightMode.KEYPRESS
+    mock.get_contrast.return_value = 7
+    mock.get_charge_time.return_value = 14
+    mock.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
+    mock.get_priority.return_value = PriorityMode.ON
+    mock.get_weather_alert.return_value = False
+    mock.get_search_settings.return_value = SearchSettings(
+        delay=Delay.TWO, direction=SearchDirection.FORWARD
+    )
+    mock.get_close_call.return_value = CloseCallSettings(
+        mode=CloseCallMode.OFF,
+        alert_beep=False,
+        alert_light=True,
+        bands=[True] * 5,
+    )
+    mock.get_channel_group.return_value = ScannerGroup(groups=[True] * 10)
+    mock.get_service_search_group.return_value = ServiceSearchGroup(groups=[True] * 10)
+    mock.get_custom_search_group.return_value = CustomSearchGroup(
+        groups=[True, False] + [False] * 8
+    )
+    mock.get_global_lockout_frequencies.return_value = [
+        Frequency.from_mhz("155.3125"),
+        Frequency.from_mhz("162.4000"),
+    ]
+    return mock
+
+
+class TestStatus:
+    def test_status_help(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(main, ["status", "--help"])
+        assert result.exit_code == 0
+        assert "settings" in result.output.lower()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_status_command(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_status_scanner()
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "status"])
+        assert result.exit_code == 0
+        # Section headers
+        assert "=== Scanner Info ===" in result.output
+        assert "=== Display & Power ===" in result.output
+        assert "=== Keypad ===" in result.output
+        assert "=== Scanning ===" in result.output
+        assert "=== Close Call ===" in result.output
+        assert "=== Groups ===" in result.output
+        assert "=== Global Lockout ===" in result.output
+        # Key data points
+        assert "BC125AT" in result.output
+        assert "Version 1.01.00" in result.output
+        assert "keypress" in result.output
+        assert "155.3125" in result.output
+        # Extended section should NOT appear
+        assert "Custom Search Ranges" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_status_no_lockout_frequencies(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_status_scanner()
+        mock_scanner.get_global_lockout_frequencies.return_value = []
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "status"])
+        assert result.exit_code == 0
+        assert "(none)" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_status_extended(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_status_scanner()
+
+        def _mock_range(index: int) -> CustomSearchRange:
+            if index == 1:
+                return CustomSearchRange(
+                    index=1,
+                    lower=Frequency.from_mhz("25.0000"),
+                    upper=Frequency.from_mhz("54.0000"),
+                )
+            return CustomSearchRange(
+                index=index,
+                lower=Frequency.from_mhz("0"),
+                upper=Frequency.from_mhz("0"),
+            )
+
+        mock_scanner.get_custom_search_range.side_effect = _mock_range
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "status", "--extended"])
+        assert result.exit_code == 0
+        assert "=== Custom Search Ranges ===" in result.output
+        assert "25.0000" in result.output
+        assert "54.0000" in result.output
+
+
 class TestBacklight:
     def test_backlight_help(self) -> None:
         result = CliRunner().invoke(main, ["backlight", "--help"])
