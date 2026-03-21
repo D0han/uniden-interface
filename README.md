@@ -591,8 +591,26 @@ pip install -e ".[dev]"
 | `make typecheck` | Type-check with `mypy --strict` |
 | `make format` | Auto-format code (`ruff format` + `ruff check --fix`) |
 | `make check-docs` | Verify README documents all CLI commands |
+| `make test-hw` | Run hardware integration tests (requires `SCANNER_URL`) |
 | `make check` | Run `lint` + `typecheck` + `test` + `check-docs` |
 | `make all` | Auto-format, then run all checks |
+
+### Hardware testing
+
+Hardware tests verify behaviour against a real Uniden scanner connected via serial
+or a remote socket. They are **skipped** during normal `make test` runs.
+
+To run them, set the `SCANNER_URL` environment variable and use the `test-hw` target:
+
+```bash
+# Serial connection
+make test-hw SCANNER_URL=/dev/ttyACM0
+
+# Remote socket
+make test-hw SCANNER_URL=socket://192.168.1.10:54321
+```
+
+Tests preserve and restore device state, so running them is non-destructive.
 
 Run `make check` to validate everything before committing:
 

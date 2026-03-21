@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "uniden-scanner"
-version = "0.4.0"
+version = "1.0.0"
 description = "Python library for Uniden BC125AT/UBC125XLT/UBC126AT scanner serial communication"
 readme = "README.md"
 license = "MIT"
