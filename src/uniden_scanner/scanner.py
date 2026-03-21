@@ -11,7 +11,12 @@ from contextlib import contextmanager
 from typing import Any
 
 from uniden_scanner.chirp import import_chirp_csv
-from uniden_scanner.exceptions import CommandNotAvailableError, ProgramModeError
+from uniden_scanner.exceptions import (
+    CommandError,
+    CommandNotAvailableError,
+    ProgramModeError,
+    TransportError,
+)
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -44,6 +49,9 @@ from uniden_scanner.validators import (
     validate_volume,
 )
 
+PROBE_BAUDRATES = (115200, 57600, 38400, 19200, 9600, 4800)
+PROBE_TIMEOUT = 0.5
+
 
 class Scanner:
     """High-level interface to a Uniden BC125AT/UBC125XLT/UBC126AT scanner."""
@@ -55,10 +63,36 @@ class Scanner:
 
     @classmethod
     def connect(cls, port: str, baudrate: int = 9600, timeout: float = 2.0) -> Scanner:
-        """Create a Scanner connected via serial port."""
+        """Create a Scanner connected via serial port at a specific baud rate."""
         transport = SerialTransport(port, baudrate, timeout)
         transport.open()
         return cls(transport)
+
+    @classmethod
+    def auto_connect(cls, port: str, timeout: float = 2.0) -> Scanner:
+        """Probe the scanner at multiple baud rates and connect at the fastest working rate."""
+        for baudrate in PROBE_BAUDRATES:
+            transport = SerialTransport(port, baudrate, PROBE_TIMEOUT)
+            try:
+                transport.open()
+            except TransportError:
+                # Port doesn't exist or can't be opened — no point trying other rates
+                raise
+            try:
+                ProtocolHandler(transport).execute("MDL")
+            except (TransportError, CommandError, CommandNotAvailableError):
+                transport.close()
+                continue
+            else:
+                transport.close()
+                return cls.connect(port, baudrate, timeout)
+        rates = ", ".join(str(r) for r in PROBE_BAUDRATES)
+        raise TransportError(f"Could not auto-detect baudrate on {port} (tried {rates})")
+
+    @property
+    def baudrate(self) -> int:
+        """Return the baud rate of the underlying transport."""
+        return self._transport.baudrate
 
     def __enter__(self) -> Scanner:
         if not self._transport.is_open:

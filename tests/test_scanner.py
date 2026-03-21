@@ -1,10 +1,11 @@
 """Full command tests via mock, bulk operations, and lifecycle."""
 
 import json
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from uniden_scanner.exceptions import ProgramModeError, ValidationError
+from uniden_scanner.exceptions import ProgramModeError, TransportError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -581,3 +582,98 @@ class TestImportExport:
         assert restored[0].name == "Fire"
         assert restored[0].frequency.raw == 1540000
         assert restored[0].priority is True
+
+
+class TestAutoConnect:
+    @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_success_first_rate(self, mock_cls: MagicMock) -> None:
+        """auto_connect should connect at 115200 if the first probe succeeds."""
+        mock_probe_transport = MagicMock()
+        mock_final_transport = MagicMock()
+        mock_final_transport.baudrate = 115200
+        mock_final_transport.is_open = True
+        mock_cls.side_effect = [mock_probe_transport, mock_final_transport]
+
+        mock_protocol = MagicMock()
+        mock_protocol.execute.return_value = ["BC125AT"]
+        with patch("uniden_scanner.scanner.ProtocolHandler", return_value=mock_protocol):
+            scanner = Scanner.auto_connect("/dev/test")
+
+        assert scanner is not None
+        # First call: probe at 115200, second call: final connect at 115200
+        assert mock_cls.call_count == 2
+        assert mock_cls.call_args_list[0][0] == ("/dev/test", 115200, 0.5)
+        assert mock_cls.call_args_list[1][0] == ("/dev/test", 115200, 2.0)
+
+    @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_falls_through_to_lower_rate(self, mock_cls: MagicMock) -> None:
+        """auto_connect should try lower rates when higher ones fail."""
+        from uniden_scanner.exceptions import CommandError
+
+        probe_fail = MagicMock()
+        probe_success = MagicMock()
+        final_transport = MagicMock()
+        final_transport.baudrate = 9600
+        final_transport.is_open = True
+
+        call_count = [0]
+
+        def make_transport(*args: object, **kwargs: object) -> MagicMock:
+            call_count[0] += 1
+            if call_count[0] <= 4:  # first 4 probes fail (115200, 57600, 38400, 19200)
+                return probe_fail
+            if call_count[0] == 5:  # 9600 probe succeeds
+                return probe_success
+            return final_transport  # final connect
+
+        mock_cls.side_effect = make_transport
+
+        def proto_side_effect(transport: object) -> MagicMock:
+            mock_proto = MagicMock()
+            if transport is probe_fail:
+                mock_proto.execute.side_effect = CommandError("ERR")
+            else:
+                mock_proto.execute.return_value = ["BC125AT"]
+            return mock_proto
+
+        with patch("uniden_scanner.scanner.ProtocolHandler", side_effect=proto_side_effect):
+            scanner = Scanner.auto_connect("/dev/test")
+
+        assert scanner is not None
+        assert mock_cls.call_count == 6  # 5 probes + 1 final
+
+    @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_raises_when_all_fail(self, mock_cls: MagicMock) -> None:
+        """auto_connect should raise TransportError when all rates fail."""
+        from uniden_scanner.exceptions import CommandError
+
+        mock_transport = MagicMock()
+        mock_cls.return_value = mock_transport
+
+        mock_proto = MagicMock()
+        mock_proto.execute.side_effect = CommandError("ERR")
+        with (
+            patch("uniden_scanner.scanner.ProtocolHandler", return_value=mock_proto),
+            pytest.raises(TransportError, match="Could not auto-detect baudrate"),
+        ):
+            Scanner.auto_connect("/dev/test")
+
+    @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_raises_immediately_on_port_open_failure(
+        self, mock_cls: MagicMock
+    ) -> None:
+        """auto_connect should raise immediately if port can't be opened."""
+        mock_transport = MagicMock()
+        mock_transport.open.side_effect = TransportError("Failed to open /dev/nope")
+        mock_cls.return_value = mock_transport
+
+        with pytest.raises(TransportError, match="Failed to open"):
+            Scanner.auto_connect("/dev/nope")
+
+        # Should only try once — no point trying other rates
+        assert mock_cls.call_count == 1
+
+
+class TestBaudrateProperty:
+    def test_baudrate_property(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        assert scanner.baudrate == 9600

@@ -195,12 +195,12 @@ def _device_state_guard(hw_scanner: Scanner) -> Generator[None, None, None]:
     assert after.priority_mode == snapshot.priority_mode, "Priority not restored"
     assert after.contrast == snapshot.contrast, "Contrast not restored"
     assert after.weather_alert == snapshot.weather_alert, "Weather alert not restored"
-    assert (
-        after.search_settings.delay == snapshot.search_settings.delay
-    ), "Search delay not restored"
-    assert (
-        after.search_settings.direction == snapshot.search_settings.direction
-    ), "Search direction not restored"
+    assert after.search_settings.delay == snapshot.search_settings.delay, (
+        "Search delay not restored"
+    )
+    assert after.search_settings.direction == snapshot.search_settings.direction, (
+        "Search direction not restored"
+    )
     # Verify non-empty channels match
     orig_nonempty = [ch for ch in snapshot.channels if not ch.is_empty]
     after_nonempty = [ch for ch in after.channels if not ch.is_empty]
@@ -423,7 +423,6 @@ class TestHardwareProgramSettings:
             else:
                 # Lock not settable remotely — just restore beep
                 hw_scanner.set_keypad(original)
-
 
     def test_close_call_roundtrip(self, hw_scanner: Scanner) -> None:
         with hw_scanner.program_mode():

@@ -64,30 +64,37 @@ def _format_groups(bits: list[bool]) -> str:
     return ", ".join(f"{i + 1}={'on' if b else 'off'}" for i, b in enumerate(bits))
 
 
+def _conn_info(port: str, ctx_obj: dict[str, object]) -> str:
+    baudrate = ctx_obj.get("baudrate")
+    if baudrate is not None:
+        return f"port: {port}, baudrate: {baudrate}"
+    return f"port: {port}"
+
+
 @contextmanager
-def _handle_errors(port: str) -> Iterator[None]:
+def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
     try:
         yield
     except TransportError as e:
-        click.echo(f"Error: {e} (port: {port})", err=True)
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         click.echo("Hint: Check the port (-p) and that the scanner is connected via USB.", err=True)
         raise SystemExit(1) from None
     except ValidationError as e:
         click.echo(f"Error: {e}", err=True)
         raise SystemExit(1) from None
     except CommandNotAvailableError as e:
-        click.echo(f"Error: {e} (port: {port})", err=True)
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         click.echo("Hint: Try disconnecting and reconnecting the scanner.", err=True)
         raise SystemExit(1) from None
     except CommandError as e:
-        click.echo(f"Error: {e} (port: {port})", err=True)
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         click.echo("Hint: The scanner may be busy — try again or power cycle.", err=True)
         raise SystemExit(1) from None
     except UnidenError as e:
-        click.echo(f"Error: {e} (port: {port})", err=True)
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
     except (OSError, ValueError) as e:
-        click.echo(f"Error: {e} (port: {port})", err=True)
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
 
 
@@ -95,9 +102,9 @@ def _handle_errors(port: str) -> Iterator[None]:
 @click.option(
     "--port", "-p", default="/dev/ttyACM0", help="Serial port or URL (e.g. socket://host:port)"
 )
-@click.option("--baudrate", "-b", default=9600, help="Baud rate")
+@click.option("--baudrate", "-b", default=None, type=int, help="Baud rate (auto-detect if omitted)")
 @click.pass_context
-def main(ctx: click.Context, port: str, baudrate: int) -> None:
+def main(ctx: click.Context, port: str, baudrate: int | None) -> None:
     """Uniden BC125AT/UBC125XLT scanner control."""
     ctx.ensure_object(dict)
     ctx.obj["port"] = port
@@ -105,14 +112,20 @@ def main(ctx: click.Context, port: str, baudrate: int) -> None:
 
 
 def _get_scanner(ctx: click.Context) -> Scanner:
-    return Scanner.connect(ctx.obj["port"], ctx.obj["baudrate"])
+    baudrate = ctx.obj["baudrate"]
+    port = ctx.obj["port"]
+    if baudrate is None:
+        scanner = Scanner.auto_connect(port)
+        ctx.obj["baudrate"] = scanner.baudrate
+        return scanner
+    return Scanner.connect(port, baudrate)
 
 
 @main.command()
 @click.pass_context
 def info(ctx: click.Context) -> None:
     """Show scanner model and firmware version."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         click.echo(f"Model: {s.get_model()}")
         click.echo(f"Version: {s.get_version()}")
 
@@ -122,7 +135,7 @@ def info(ctx: click.Context) -> None:
 @click.pass_context
 def status(ctx: click.Context, extended: bool) -> None:
     """Show all scanner settings in one view."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         # Scanner Info (non-program-mode)
         click.echo("=== Scanner Info ===")
         click.echo(f"Model:    {s.get_model()}")
@@ -194,7 +207,7 @@ def status(ctx: click.Context, extended: bool) -> None:
 @click.pass_context
 def volume(ctx: click.Context, level: int | None) -> None:
     """Get or set volume (0-15)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if level is None:
             click.echo(f"Volume: {s.get_volume()}")
         else:
@@ -207,7 +220,7 @@ def volume(ctx: click.Context, level: int | None) -> None:
 @click.pass_context
 def squelch(ctx: click.Context, level: int | None) -> None:
     """Get or set squelch (0-15)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if level is None:
             click.echo(f"Squelch: {s.get_squelch()}")
         else:
@@ -220,7 +233,7 @@ def squelch(ctx: click.Context, level: int | None) -> None:
 @click.pass_context
 def channel(ctx: click.Context, index: int) -> None:
     """Show channel info."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         ch = s.get_channel(index)
         if ch.is_empty:
             click.echo(f"Channel {index}: empty")
@@ -240,7 +253,7 @@ def channel(ctx: click.Context, index: int) -> None:
 def download(ctx: click.Context, output: str, fmt: str) -> None:
     """Download all channels to file (use '-' for stdout)."""
     is_stdout = output == "-"
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
 
         def progress(current: int, total: int) -> None:
             click.echo(f"\rDownloading {current}/{total}...", nl=False, err=is_stdout)
@@ -271,7 +284,7 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
     else:
         with open(input_file) as f:
             text = f.read()
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if fmt == "csv":
             channels = s.import_channels_csv(text)
         elif fmt == "json":
@@ -292,7 +305,7 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
 @click.pass_context
 def backlight(ctx: click.Context, mode: str | None) -> None:
     """Get or set backlight mode (off, on, keypress, squelch, key-squelch)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mode is None:
             current = s.get_backlight()
             click.echo(f"Backlight: {_BACKLIGHT_DISPLAY[current]}")
@@ -306,7 +319,7 @@ def backlight(ctx: click.Context, mode: str | None) -> None:
 @click.pass_context
 def contrast(ctx: click.Context, level: int | None) -> None:
     """Get or set display contrast (1-15)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if level is None:
             click.echo(f"Contrast: {s.get_contrast()}")
         else:
@@ -319,7 +332,7 @@ def contrast(ctx: click.Context, level: int | None) -> None:
 @click.pass_context
 def charge_time(ctx: click.Context, hours: int | None) -> None:
     """Get or set battery charge time in hours (1-16)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if hours is None:
             click.echo(f"Charge time: {s.get_charge_time()} hours")
         else:
@@ -332,7 +345,7 @@ def charge_time(ctx: click.Context, hours: int | None) -> None:
 @click.pass_context
 def priority(ctx: click.Context, mode: str | None) -> None:
     """Get or set priority mode (off, on, plus-on, do-not-disturb)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mode is None:
             current = s.get_priority()
             click.echo(f"Priority: {_PRIORITY_DISPLAY[current]}")
@@ -346,7 +359,7 @@ def priority(ctx: click.Context, mode: str | None) -> None:
 @click.pass_context
 def weather_alert(ctx: click.Context, state: str | None) -> None:
     """Get or set weather alert priority (on, off)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if state is None:
             enabled = s.get_weather_alert()
             click.echo(f"Weather alert: {'on' if enabled else 'off'}")
@@ -363,7 +376,7 @@ def weather_alert(ctx: click.Context, state: str | None) -> None:
 @click.pass_context
 def keypad(ctx: click.Context, lock: bool | None, beep: bool | None) -> None:
     """Get or set keypad lock and beep settings."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if lock is None and beep is None:
             current = s.get_keypad()
             click.echo(f"Lock: {'on' if current.lock else 'off'}")
@@ -390,7 +403,7 @@ def keypad(ctx: click.Context, lock: bool | None, beep: bool | None) -> None:
 @click.pass_context
 def search_settings(ctx: click.Context, delay: str | None, direction: int | None) -> None:
     """Get or set search settings (delay, direction)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if delay is None and direction is None:
             current = s.get_search_settings()
             click.echo(f"Delay: {current.delay.value}")
@@ -441,7 +454,7 @@ def close_call(
             "must be characters of 0 or 1 (e.g. '11111')", param_hint="--bands"
         )
 
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mode is None and beep is None and light is None and bands is None:
             current = s.get_close_call()
             click.echo(f"Mode: {_CLOSE_CALL_MODE_DISPLAY[current.mode]}")
@@ -471,7 +484,7 @@ def close_call(
 @click.pass_context
 def channel_groups(ctx: click.Context, mask: str | None) -> None:
     """Get or set channel group bitmask (10-char string, e.g. '1111111111')."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_channel_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
@@ -486,7 +499,7 @@ def channel_groups(ctx: click.Context, mask: str | None) -> None:
 @click.pass_context
 def service_groups(ctx: click.Context, mask: str | None) -> None:
     """Get or set service search group bitmask (10-char string)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_service_search_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
@@ -501,7 +514,7 @@ def service_groups(ctx: click.Context, mask: str | None) -> None:
 @click.pass_context
 def custom_groups(ctx: click.Context, mask: str | None) -> None:
     """Get or set custom search group bitmask (10-char string)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_custom_search_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
@@ -523,7 +536,7 @@ def custom_search(
     if (low_mhz is None) != (high_mhz is None):
         raise click.UsageError("Provide both LOW_MHZ and HIGH_MHZ, or neither.")
 
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if low_mhz is None:
             r = s.get_custom_search_range(index)
             click.echo(f"Range {index}: {r.lower} - {r.upper} MHz")
@@ -570,7 +583,7 @@ def set_channel(
     prio: bool | None,
 ) -> None:
     """Read-modify-write a channel (only specified fields are changed)."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         ch = s.get_channel(index)
         if frequency_mhz is not None:
             ch.frequency = Frequency.from_mhz(frequency_mhz)
@@ -595,7 +608,7 @@ def set_channel(
 @click.pass_context
 def delete_channel(ctx: click.Context, index: int) -> None:
     """Delete a channel by index."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         s.delete_channel(index)
         click.echo(f"Channel {index} deleted")
 
@@ -607,7 +620,7 @@ def clear_memory(ctx: click.Context, yes: bool) -> None:
     """Clear all 500 channels from memory."""
     if not yes:
         click.confirm("This will delete all 500 channels. Continue?", default=False, abort=True)
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         s.clear_all_memory()
         click.echo("All channels cleared")
 
@@ -622,7 +635,7 @@ def lockout(ctx: click.Context) -> None:
 @click.pass_context
 def lockout_list(ctx: click.Context) -> None:
     """List all locked-out frequencies."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         freqs = s.get_global_lockout_frequencies()
         if not freqs:
             click.echo("No locked-out frequencies")
@@ -636,7 +649,7 @@ def lockout_list(ctx: click.Context) -> None:
 @click.pass_context
 def lockout_add(ctx: click.Context, frequency_mhz: str) -> None:
     """Add a frequency to the lockout list."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         freq = Frequency.from_mhz(frequency_mhz)
         s.lock_frequency(freq)
         click.echo(f"Locked out {frequency_mhz} MHz")
@@ -647,7 +660,7 @@ def lockout_add(ctx: click.Context, frequency_mhz: str) -> None:
 @click.pass_context
 def lockout_remove(ctx: click.Context, frequency_mhz: str) -> None:
     """Remove a frequency from the lockout list."""
-    with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
+    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         freq = Frequency.from_mhz(frequency_mhz)
         s.unlock_frequency(freq)
         click.echo(f"Removed {frequency_mhz} MHz from lockout")

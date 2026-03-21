@@ -50,7 +50,8 @@ with Scanner.connect("/dev/ttyACM0") as s:
 
 | Method | Description |
 |--------|-------------|
-| `Scanner.connect(port, baudrate=9600, timeout=2.0)` | Connect via serial port |
+| `Scanner.connect(port, baudrate=9600, timeout=2.0)` | Connect via serial port at a specific baud rate |
+| `Scanner.auto_connect(port, timeout=2.0)` | Auto-detect baud rate and connect |
 | `close()` | Close connection (exits program mode if active) |
 | `program_mode()` | Context manager for explicit program mode batching |
 | `get_model()` / `get_version()` | Scanner info |
@@ -136,7 +137,9 @@ uniden-scanner [--port PORT] [--baudrate RATE] COMMAND
 | Option | Default | Description |
 |--------|---------|-------------|
 | `-p, --port` | `/dev/ttyACM0` | Serial port or URL (e.g. `socket://host:port`) |
-| `-b, --baudrate` | `9600` | Baud rate |
+| `-b, --baudrate` | auto-detect | Baud rate (auto-detected if omitted) |
+
+When `--baudrate` is omitted, the CLI probes the scanner at each supported rate (115200, 57600, 38400, 19200, 9600, 4800) from highest to lowest and uses the first rate that gets a valid response.
 
 ### Commands
 

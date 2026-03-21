@@ -25,6 +25,10 @@ from uniden_scanner.models import (
     ServiceSearchGroup,
 )
 
+# Common CLI args prefix for tests with explicit baudrate
+_T = ["-p", "/dev/test", "-b", "9600"]
+_T_ACM = ["-p", "/dev/ttyACM0", "-b", "9600"]
+
 
 def _make_mock_scanner(**kwargs: object) -> MagicMock:
     """Return a mock scanner configured as a context manager."""
@@ -81,7 +85,7 @@ class TestCLI:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "info"])
+        result = runner.invoke(main, [*_T, "info"])
         assert result.exit_code == 0
         assert "BC125AT" in result.output
         assert "1.01.00" in result.output
@@ -93,7 +97,7 @@ class TestCLI:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "volume"])
+        result = runner.invoke(main, [*_T, "volume"])
         assert result.exit_code == 0
         assert "8" in result.output
 
@@ -107,9 +111,7 @@ class TestCLI:
         with runner.isolated_filesystem():
             with open("test.csv", "w") as f:
                 f.write("fake chirp csv")
-            result = runner.invoke(
-                main, ["-p", "/dev/test", "upload", "test.csv", "--format", "chirp"]
-            )
+            result = runner.invoke(main, [*_T, "upload", "test.csv", "--format", "chirp"])
         assert result.exit_code == 0
         mock_scanner.import_channels_chirp_csv.assert_called_once()
         mock_scanner.upload_channels.assert_called_once()
@@ -120,7 +122,7 @@ class TestCLI:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "volume", "5"])
+        result = runner.invoke(main, [*_T, "volume", "5"])
         assert result.exit_code == 0
         mock_scanner.set_volume.assert_called_once_with(5)
 
@@ -172,7 +174,7 @@ class TestStatus:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "status"])
+        result = runner.invoke(main, [*_T, "status"])
         assert result.exit_code == 0
         # Section headers
         assert "=== Scanner Info ===" in result.output
@@ -197,7 +199,7 @@ class TestStatus:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "status"])
+        result = runner.invoke(main, [*_T, "status"])
         assert result.exit_code == 0
         assert "(none)" in result.output
 
@@ -222,7 +224,7 @@ class TestStatus:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "status", "--extended"])
+        result = runner.invoke(main, [*_T, "status", "--extended"])
         assert result.exit_code == 0
         assert "=== Custom Search Ranges ===" in result.output
         assert "25.0000" in result.output
@@ -240,7 +242,7 @@ class TestBacklight:
         mock_scanner.get_backlight.return_value = BacklightMode.ALWAYS_ON
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight"])
+        result = CliRunner().invoke(main, [*_T, "backlight"])
         assert result.exit_code == 0
         assert "on" in result.output
 
@@ -249,7 +251,7 @@ class TestBacklight:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight", "keypress"])
+        result = CliRunner().invoke(main, [*_T, "backlight", "keypress"])
         assert result.exit_code == 0
         mock_scanner.set_backlight.assert_called_once_with(BacklightMode.KEYPRESS)
 
@@ -258,7 +260,7 @@ class TestBacklight:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight", "off"])
+        result = CliRunner().invoke(main, [*_T, "backlight", "off"])
         assert result.exit_code == 0
         mock_scanner.set_backlight.assert_called_once_with(BacklightMode.ALWAYS_OFF)
 
@@ -268,7 +270,7 @@ class TestBacklight:
         mock_scanner.get_backlight.return_value = BacklightMode.SQUELCH
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "backlight"])
+        result = CliRunner().invoke(main, [*_T, "backlight"])
         assert result.exit_code == 0
         assert "squelch" in result.output
 
@@ -284,7 +286,7 @@ class TestContrast:
         mock_scanner.get_contrast.return_value = 7
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "contrast"])
+        result = CliRunner().invoke(main, [*_T, "contrast"])
         assert result.exit_code == 0
         assert "7" in result.output
 
@@ -293,7 +295,7 @@ class TestContrast:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "contrast", "10"])
+        result = CliRunner().invoke(main, [*_T, "contrast", "10"])
         assert result.exit_code == 0
         mock_scanner.set_contrast.assert_called_once_with(10)
 
@@ -309,7 +311,7 @@ class TestChargeTime:
         mock_scanner.get_charge_time.return_value = 12
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "charge-time"])
+        result = CliRunner().invoke(main, [*_T, "charge-time"])
         assert result.exit_code == 0
         assert "12" in result.output
 
@@ -318,7 +320,7 @@ class TestChargeTime:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "charge-time", "8"])
+        result = CliRunner().invoke(main, [*_T, "charge-time", "8"])
         assert result.exit_code == 0
         mock_scanner.set_charge_time.assert_called_once_with(8)
 
@@ -334,7 +336,7 @@ class TestPriority:
         mock_scanner.get_priority.return_value = PriorityMode.ON
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority"])
+        result = CliRunner().invoke(main, [*_T, "priority"])
         assert result.exit_code == 0
         assert "on" in result.output
 
@@ -343,7 +345,7 @@ class TestPriority:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority", "do-not-disturb"])
+        result = CliRunner().invoke(main, [*_T, "priority", "do-not-disturb"])
         assert result.exit_code == 0
         mock_scanner.set_priority.assert_called_once_with(PriorityMode.DO_NOT_DISTURB)
 
@@ -352,7 +354,7 @@ class TestPriority:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "priority", "plus-on"])
+        result = CliRunner().invoke(main, [*_T, "priority", "plus-on"])
         assert result.exit_code == 0
         mock_scanner.set_priority.assert_called_once_with(PriorityMode.PLUS_ON)
 
@@ -368,7 +370,7 @@ class TestWeatherAlert:
         mock_scanner.get_weather_alert.return_value = True
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert"])
+        result = CliRunner().invoke(main, [*_T, "weather-alert"])
         assert result.exit_code == 0
         assert "on" in result.output
 
@@ -377,7 +379,7 @@ class TestWeatherAlert:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert", "on"])
+        result = CliRunner().invoke(main, [*_T, "weather-alert", "on"])
         assert result.exit_code == 0
         mock_scanner.set_weather_alert.assert_called_once_with(True)
 
@@ -386,7 +388,7 @@ class TestWeatherAlert:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "weather-alert", "off"])
+        result = CliRunner().invoke(main, [*_T, "weather-alert", "off"])
         assert result.exit_code == 0
         mock_scanner.set_weather_alert.assert_called_once_with(False)
 
@@ -402,7 +404,7 @@ class TestKeypad:
         mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad"])
+        result = CliRunner().invoke(main, [*_T, "keypad"])
         assert result.exit_code == 0
         assert "Lock" in result.output
         assert "Beep" in result.output
@@ -413,7 +415,7 @@ class TestKeypad:
         mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--lock"])
+        result = CliRunner().invoke(main, [*_T, "keypad", "--lock"])
         assert result.exit_code == 0
         mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=True))
 
@@ -423,7 +425,7 @@ class TestKeypad:
         mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--no-beep"])
+        result = CliRunner().invoke(main, [*_T, "keypad", "--no-beep"])
         assert result.exit_code == 0
         mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=False, beep=False))
 
@@ -433,7 +435,7 @@ class TestKeypad:
         mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=False)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "keypad", "--lock", "--beep"])
+        result = CliRunner().invoke(main, [*_T, "keypad", "--lock", "--beep"])
         assert result.exit_code == 0
         mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=True))
 
@@ -451,7 +453,7 @@ class TestSearchSettings:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings"])
+        result = CliRunner().invoke(main, [*_T, "search-settings"])
         assert result.exit_code == 0
         assert "Delay" in result.output
         assert "forward" in result.output
@@ -464,7 +466,7 @@ class TestSearchSettings:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--delay", "5"])
+        result = CliRunner().invoke(main, [*_T, "search-settings", "--delay", "5"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
             SearchSettings(delay=Delay.FIVE, direction=SearchDirection.FORWARD)
@@ -478,7 +480,7 @@ class TestSearchSettings:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--reverse"])
+        result = CliRunner().invoke(main, [*_T, "search-settings", "--reverse"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
             SearchSettings(delay=Delay.TWO, direction=SearchDirection.REVERSE)
@@ -501,7 +503,7 @@ class TestCloseCall:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call"])
+        result = CliRunner().invoke(main, [*_T, "close-call"])
         assert result.exit_code == 0
         assert "Mode" in result.output
         assert "off" in result.output
@@ -518,7 +520,7 @@ class TestCloseCall:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--mode", "priority"])
+        result = CliRunner().invoke(main, [*_T, "close-call", "--mode", "priority"])
         assert result.exit_code == 0
         called_settings = mock_scanner.set_close_call.call_args[0][0]
         assert called_settings.mode == CloseCallMode.PRIORITY
@@ -535,13 +537,13 @@ class TestCloseCall:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--bands", "10101"])
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "10101"])
         assert result.exit_code == 0
         called_settings = mock_scanner.set_close_call.call_args[0][0]
         assert called_settings.bands == [True, False, True, False, True]
 
     def test_close_call_invalid_bands(self) -> None:
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "close-call", "--bands", "123"])
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "123"])
         assert result.exit_code != 0
 
 
@@ -556,7 +558,7 @@ class TestChannelGroups:
         mock_scanner.get_channel_group.return_value = ScannerGroup(groups=[True] * 10)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups"])
+        result = CliRunner().invoke(main, [*_T, "channel-groups"])
         assert result.exit_code == 0
         assert "Groups" in result.output
 
@@ -565,7 +567,7 @@ class TestChannelGroups:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "1010101010"])
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "1010101010"])
         assert result.exit_code == 0
         expected = ScannerGroup(
             groups=[True, False, True, False, True, False, True, False, True, False]
@@ -573,11 +575,11 @@ class TestChannelGroups:
         mock_scanner.set_channel_group.assert_called_once_with(expected)
 
     def test_channel_groups_invalid_mask(self) -> None:
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "abc"])
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "abc"])
         assert result.exit_code != 0
 
     def test_channel_groups_all_zero(self) -> None:
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "0000000000"])
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "0000000000"])
         assert result.exit_code != 0
 
 
@@ -592,7 +594,7 @@ class TestServiceGroups:
         mock_scanner.get_service_search_group.return_value = ServiceSearchGroup(groups=[True] * 10)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "service-groups"])
+        result = CliRunner().invoke(main, [*_T, "service-groups"])
         assert result.exit_code == 0
         assert "Groups" in result.output
 
@@ -601,7 +603,7 @@ class TestServiceGroups:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "service-groups", "1111100000"])
+        result = CliRunner().invoke(main, [*_T, "service-groups", "1111100000"])
         assert result.exit_code == 0
         mock_scanner.set_service_search_group.assert_called_once()
 
@@ -617,7 +619,7 @@ class TestCustomGroups:
         mock_scanner.get_custom_search_group.return_value = CustomSearchGroup(groups=[True] * 10)
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-groups"])
+        result = CliRunner().invoke(main, [*_T, "custom-groups"])
         assert result.exit_code == 0
         assert "Groups" in result.output
 
@@ -626,7 +628,7 @@ class TestCustomGroups:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-groups", "1000000001"])
+        result = CliRunner().invoke(main, [*_T, "custom-groups", "1000000001"])
         assert result.exit_code == 0
         mock_scanner.set_custom_search_group.assert_called_once()
 
@@ -646,7 +648,7 @@ class TestCustomSearch:
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-search", "1"])
+        result = CliRunner().invoke(main, [*_T, "custom-search", "1"])
         assert result.exit_code == 0
         assert "Range 1" in result.output
 
@@ -655,9 +657,7 @@ class TestCustomSearch:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(
-            main, ["-p", "/dev/test", "custom-search", "3", "108.0", "137.0"]
-        )
+        result = CliRunner().invoke(main, [*_T, "custom-search", "3", "108.0", "137.0"])
         assert result.exit_code == 0
         called_range = mock_scanner.set_custom_search_range.call_args[0][0]
         assert called_range.index == 3
@@ -665,7 +665,7 @@ class TestCustomSearch:
         assert called_range.upper == Frequency.from_mhz("137.0")
 
     def test_custom_search_only_one_freq_fails(self) -> None:
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "custom-search", "1", "108.0"])
+        result = CliRunner().invoke(main, [*_T, "custom-search", "1", "108.0"])
         assert result.exit_code != 0
 
 
@@ -690,7 +690,7 @@ class TestSetChannel:
         mock_scanner.get_channel.return_value = ch
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "set-channel", "5", "--name", "FIRE"])
+        result = CliRunner().invoke(main, [*_T, "set-channel", "5", "--name", "FIRE"])
         assert result.exit_code == 0
         called_ch = mock_scanner.set_channel.call_args[0][0]
         assert called_ch.name == "FIRE"
@@ -712,9 +712,7 @@ class TestSetChannel:
         mock_scanner.get_channel.return_value = ch
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(
-            main, ["-p", "/dev/test", "set-channel", "1", "--frequency", "155.3125"]
-        )
+        result = CliRunner().invoke(main, [*_T, "set-channel", "1", "--frequency", "155.3125"])
         assert result.exit_code == 0
         called_ch = mock_scanner.set_channel.call_args[0][0]
         assert called_ch.frequency == Frequency.from_mhz("155.3125")
@@ -735,7 +733,7 @@ class TestSetChannel:
         mock_scanner.get_channel.return_value = ch
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "set-channel", "2", "--lockout"])
+        result = CliRunner().invoke(main, [*_T, "set-channel", "2", "--lockout"])
         assert result.exit_code == 0
         called_ch = mock_scanner.set_channel.call_args[0][0]
         assert called_ch.lockout is True
@@ -751,7 +749,7 @@ class TestDeleteChannel:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "delete-channel", "42"])
+        result = CliRunner().invoke(main, [*_T, "delete-channel", "42"])
         assert result.exit_code == 0
         mock_scanner.delete_channel.assert_called_once_with(42)
 
@@ -766,7 +764,7 @@ class TestClearMemory:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory", "--yes"])
+        result = CliRunner().invoke(main, [*_T, "clear-memory", "--yes"])
         assert result.exit_code == 0
         mock_scanner.clear_all_memory.assert_called_once()
 
@@ -775,7 +773,7 @@ class TestClearMemory:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory"], input="y\n")
+        result = CliRunner().invoke(main, [*_T, "clear-memory"], input="y\n")
         assert result.exit_code == 0
         mock_scanner.clear_all_memory.assert_called_once()
 
@@ -784,7 +782,7 @@ class TestClearMemory:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "clear-memory"], input="n\n")
+        result = CliRunner().invoke(main, [*_T, "clear-memory"], input="n\n")
         assert result.exit_code != 0
         mock_scanner.clear_all_memory.assert_not_called()
 
@@ -815,7 +813,7 @@ class TestLockout:
         ]
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "list"])
+        result = CliRunner().invoke(main, [*_T, "lockout", "list"])
         assert result.exit_code == 0
         assert "155.3125" in result.output
         assert "162.4" in result.output
@@ -826,7 +824,7 @@ class TestLockout:
         mock_scanner.get_global_lockout_frequencies.return_value = []
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "list"])
+        result = CliRunner().invoke(main, [*_T, "lockout", "list"])
         assert result.exit_code == 0
         assert "No locked" in result.output
 
@@ -835,7 +833,7 @@ class TestLockout:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "add", "155.3125"])
+        result = CliRunner().invoke(main, [*_T, "lockout", "add", "155.3125"])
         assert result.exit_code == 0
         mock_scanner.lock_frequency.assert_called_once_with(Frequency.from_mhz("155.3125"))
 
@@ -844,7 +842,7 @@ class TestLockout:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "lockout", "remove", "155.3125"])
+        result = CliRunner().invoke(main, [*_T, "lockout", "remove", "155.3125"])
         assert result.exit_code == 0
         mock_scanner.unlock_frequency.assert_called_once_with(Frequency.from_mhz("155.3125"))
 
@@ -859,10 +857,11 @@ class TestCLIErrors:
         )
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        result = runner.invoke(main, [*_T_ACM, "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
-        assert "(port: /dev/ttyACM0)" in result.output
+        assert "port: /dev/ttyACM0" in result.output
+        assert "baudrate: 9600" in result.output
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
@@ -872,7 +871,7 @@ class TestCLIErrors:
         mock_connect.side_effect = ValidationError("Channel index must be 1-500, got 999")
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        result = runner.invoke(main, [*_T_ACM, "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
         assert "Hint:" not in result.output
@@ -886,10 +885,11 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
+        result = runner.invoke(main, [*_T_ACM, "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
-        assert "(port: /dev/ttyACM0)" in result.output
+        assert "port: /dev/ttyACM0" in result.output
+        assert "baudrate: 9600" in result.output
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
@@ -901,10 +901,11 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "socket://192.168.1.10:54321", "info"])
+        result = runner.invoke(main, ["-p", "socket://192.168.1.10:54321", "-b", "9600", "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
-        assert "(port: socket://192.168.1.10:54321)" in result.output
+        assert "port: socket://192.168.1.10:54321" in result.output
+        assert "baudrate: 9600" in result.output
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
@@ -922,7 +923,7 @@ class TestCLIErrors:
                 side_effect=[OSError("[Errno 28] No space left on device")],
             ),
         ):
-            result = runner.invoke(main, ["-p", "/dev/ttyACM0", "download", "out.csv"])
+            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
         assert result.exit_code == 1
         assert "Error:" in result.output
 
@@ -944,7 +945,7 @@ class TestDownloadStdout:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "download", "-"])
+        result = runner.invoke(main, [*_T, "download", "-"])
         assert result.exit_code == 0
         assert "csv-data-here" in result.output
         # "Saved ... to ..." should NOT appear when writing to stdout
@@ -964,14 +965,53 @@ class TestUploadStdin:
             "1,Test,155.3125,1553125,FM,0,2,False,False\n"
         )
         runner = CliRunner()
-        result = runner.invoke(
-            main, ["-p", "/dev/test", "upload", "-f", "csv", "-"], input=csv_data
-        )
+        result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input=csv_data)
         assert result.exit_code == 0
         mock_scanner.import_channels_csv.assert_called_once()
         mock_scanner.upload_channels.assert_called_once()
 
     def test_upload_nonexistent_file(self) -> None:
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "/dev/test", "upload", "/no/such/file.csv"])
+        result = runner.invoke(main, [*_T, "upload", "/no/such/file.csv"])
         assert result.exit_code != 0
+
+
+class TestAutoDetect:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_auto_detect_not_called_with_explicit_baudrate(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_model.return_value = "BC125AT"
+        mock_scanner.get_version.return_value = "1.01.00"
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "info"])
+        assert result.exit_code == 0
+        mock_connect.assert_called_once_with("/dev/test", 9600)
+
+    @patch("uniden_scanner.cli.Scanner.auto_connect")
+    def test_auto_detect_called_without_baudrate(self, mock_auto_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_model.return_value = "BC125AT"
+        mock_scanner.get_version.return_value = "1.01.00"
+        mock_scanner.baudrate = 115200
+        mock_auto_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "info"])
+        assert result.exit_code == 0
+        mock_auto_connect.assert_called_once_with("/dev/test")
+
+    @patch("uniden_scanner.cli.Scanner.auto_connect")
+    def test_transport_error_shows_baudrate_after_auto_detect(
+        self, mock_auto_connect: MagicMock
+    ) -> None:
+        from uniden_scanner.exceptions import TransportError
+
+        mock_auto_connect.side_effect = TransportError("Could not auto-detect baudrate")
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "/dev/test", "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "port: /dev/test" in result.output

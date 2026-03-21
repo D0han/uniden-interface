@@ -24,6 +24,9 @@ class Transport(Protocol):
     @property
     def is_open(self) -> bool: ...
 
+    @property
+    def baudrate(self) -> int: ...
+
 
 class SerialTransport:
     """Transport using pyserial for real scanner communication."""
@@ -61,6 +64,10 @@ class SerialTransport:
     def is_open(self) -> bool:
         return self._serial is not None
 
+    @property
+    def baudrate(self) -> int:
+        return self._baudrate
+
 
 class MockTransport:
     """In-memory transport for testing — queues responses and records sent data."""
@@ -91,6 +98,10 @@ class MockTransport:
     @property
     def is_open(self) -> bool:
         return self._is_open
+
+    @property
+    def baudrate(self) -> int:
+        return 9600
 
     def queue_response(self, *responses: str) -> None:
         """Queue one or more responses (as strings, will be CR-terminated)."""
