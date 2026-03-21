@@ -343,7 +343,7 @@ class TestSearchSettings:
     def test_search_settings_get(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=2, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, direction=SearchDirection.FORWARD
         )
         mock_connect.return_value = mock_scanner
 
@@ -356,28 +356,28 @@ class TestSearchSettings:
     def test_search_settings_set_delay(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=2, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, direction=SearchDirection.FORWARD
         )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--delay", "5"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=5, direction=SearchDirection.FORWARD)
+            SearchSettings(delay=Delay.FIVE, direction=SearchDirection.FORWARD)
         )
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_set_reverse(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=2, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, direction=SearchDirection.FORWARD
         )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, ["-p", "/dev/test", "search-settings", "--reverse"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=2, direction=SearchDirection.REVERSE)
+            SearchSettings(delay=Delay.TWO, direction=SearchDirection.REVERSE)
         )
 
 
@@ -410,6 +410,7 @@ class TestCloseCall:
             alert_beep=False,
             alert_light=False,
             bands=[True] * 5,
+            cc_override=True,
         )
         mock_connect.return_value = mock_scanner
 
@@ -417,6 +418,7 @@ class TestCloseCall:
         assert result.exit_code == 0
         called_settings = mock_scanner.set_close_call.call_args[0][0]
         assert called_settings.mode == CloseCallMode.PRIORITY
+        assert called_settings.cc_override is True
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_close_call_set_bands(self, mock_connect: MagicMock) -> None:
@@ -467,7 +469,7 @@ class TestChannelGroups:
         mock_scanner.set_channel_group.assert_called_once_with(expected)
 
     def test_channel_groups_invalid_mask(self) -> None:
-        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "11111"])
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "channel-groups", "abc"])
         assert result.exit_code != 0
 
     def test_channel_groups_all_zero(self) -> None:

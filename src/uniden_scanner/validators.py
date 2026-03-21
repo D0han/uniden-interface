@@ -52,8 +52,13 @@ def validate_delay(delay: int) -> None:
         raise ValidationError(f"Delay must be one of {sorted(VALID_DELAYS)}, got {delay}")
 
 
+def validate_custom_search_index(index: int) -> None:
+    if not 1 <= index <= 10:
+        raise ValidationError(f"Custom search index must be 1-10, got {index}")
+
+
 def validate_group_bitmask(bitmask: list[bool]) -> None:
-    if len(bitmask) != 10:
-        raise ValidationError(f"Group bitmask must have 10 elements, got {len(bitmask)}")
+    if not bitmask:
+        raise ValidationError("Group bitmask must not be empty")
     if not any(bitmask):
         raise ValidationError("At least one group must be enabled")

@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format check check-docs all test-cov
+.PHONY: test lint typecheck format check check-docs all test-cov test-hw
 
 test:
 	python -m pytest tests/ -v
@@ -20,5 +20,8 @@ check-docs:
 	python -m pytest tests/test_docs.py -v
 
 check: lint typecheck test check-docs
+
+test-hw:
+	SCANNER_URL=$(SCANNER_URL) python -m pytest tests/test_hardware.py -v -m hardware -s --tb=long
 
 all: format check

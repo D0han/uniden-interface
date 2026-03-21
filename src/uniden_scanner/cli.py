@@ -52,8 +52,8 @@ _PRIORITY_DISPLAY: dict[PriorityMode, str] = {v: k for k, v in _PRIORITY_NAMES.i
 
 
 def _parse_group_mask(mask: str) -> list[bool]:
-    if len(mask) != 10 or not all(c in "01" for c in mask):
-        raise click.BadParameter("must be 10 characters of 0 or 1 (e.g. '1111111111')")
+    if not mask or not all(c in "01" for c in mask):
+        raise click.BadParameter("must be characters of 0 or 1 (e.g. '1111111111')")
     bits = [c == "1" for c in mask]
     if not any(bits):
         raise click.BadParameter("at least one group must be enabled")
@@ -321,16 +321,16 @@ def search_settings(ctx: click.Context, delay: str | None, direction: int | None
     with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
         if delay is None and direction is None:
             current = s.get_search_settings()
-            click.echo(f"Delay: {current.delay}")
+            click.echo(f"Delay: {current.delay.value}")
             dir_label = "reverse" if current.direction == SearchDirection.REVERSE else "forward"
             click.echo(f"Direction: {dir_label}")
         else:
             current = s.get_search_settings()
-            new_delay = int(delay) if delay is not None else current.delay
+            new_delay = Delay(int(delay)) if delay is not None else current.delay
             new_dir = SearchDirection(direction) if direction is not None else current.direction
             s.set_search_settings(SearchSettings(delay=new_delay, direction=new_dir))
             dir_str = "reverse" if new_dir == SearchDirection.REVERSE else "forward"
-            click.echo(f"Search settings updated: delay={new_delay}, direction={dir_str}")
+            click.echo(f"Search settings updated: delay={new_delay.value}, direction={dir_str}")
 
 
 _CLOSE_CALL_MODE_NAMES: dict[str, CloseCallMode] = {
@@ -354,7 +354,7 @@ _CLOSE_CALL_MODE_DISPLAY: dict[CloseCallMode, str] = {
 @click.option("--no-beep", "beep", flag_value=False, default=None, help="Disable alert beep")
 @click.option("--light", "light", flag_value=True, default=None, help="Enable alert light")
 @click.option("--no-light", "light", flag_value=False, default=None, help="Disable alert light")
-@click.option("--bands", default=None, help="5-char band enable string (e.g. '11111')")
+@click.option("--bands", default=None, help="Band enable string of 0/1 (e.g. '11111')")
 @click.pass_context
 def close_call(
     ctx: click.Context,
@@ -364,9 +364,9 @@ def close_call(
     bands: str | None,
 ) -> None:
     """Get or set Close Call settings."""
-    if bands is not None and (len(bands) != 5 or not all(c in "01" for c in bands)):
+    if bands is not None and (not bands or not all(c in "01" for c in bands)):
         raise click.BadParameter(
-            "must be 5 characters of 0 or 1 (e.g. '11111')", param_hint="--bands"
+            "must be characters of 0 or 1 (e.g. '11111')", param_hint="--bands"
         )
 
     with _handle_errors(ctx.obj["port"]), _get_scanner(ctx) as s:
@@ -388,6 +388,7 @@ def close_call(
                     alert_beep=new_beep,
                     alert_light=new_light,
                     bands=new_bands,
+                    cc_override=current.cc_override,
                 )
             )
             click.echo("Close call settings updated")

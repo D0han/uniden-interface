@@ -140,10 +140,11 @@ class TestValidateGroupBitmask:
     def test_valid(self) -> None:
         validate_group_bitmask([True] * 10)
         validate_group_bitmask([True] + [False] * 9)
+        validate_group_bitmask([True] * 7)
 
-    def test_wrong_length(self) -> None:
-        with pytest.raises(ValidationError, match="10"):
-            validate_group_bitmask([True] * 9)
+    def test_empty(self) -> None:
+        with pytest.raises(ValidationError, match="empty"):
+            validate_group_bitmask([])
 
     def test_all_disabled(self) -> None:
         with pytest.raises(ValidationError, match="enabled"):

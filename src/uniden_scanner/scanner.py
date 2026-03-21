@@ -36,6 +36,7 @@ from uniden_scanner.validators import (
     validate_channel_name,
     validate_charge_time,
     validate_contrast,
+    validate_custom_search_index,
     validate_delay,
     validate_frequency_range,
     validate_group_bitmask,
@@ -229,6 +230,7 @@ class Scanner:
 
     def set_search_settings(self, settings: SearchSettings) -> None:
         """SCO,delay,direction — Set search settings."""
+        validate_delay(settings.delay)
         self._ensure_program_mode()
         self._protocol.execute("SCO", settings.to_wire_params())
 
@@ -238,12 +240,12 @@ class Scanner:
         frequencies: list[Frequency] = []
         while True:
             fields = self._protocol.execute("GLF")
-            if not fields or fields[0] == "" or fields[0] == "00000000":
+            if not fields or fields[0] in ("", "00000000", "-1"):
                 break
-            freq = Frequency(raw=int(fields[0]))
-            if freq.is_empty:
+            raw = int(fields[0])
+            if raw <= 0:
                 break
-            frequencies.append(freq)
+            frequencies.append(Frequency(raw=raw))
         return frequencies
 
     def lock_frequency(self, freq: Frequency) -> None:
@@ -295,12 +297,14 @@ class Scanner:
 
     def get_custom_search_range(self, index: int) -> CustomSearchRange:
         """CSP,index — Get custom search range."""
+        validate_custom_search_index(index)
         self._ensure_program_mode()
         fields = self._protocol.execute("CSP", [str(index)])
         return CustomSearchRange.from_wire_fields(fields)
 
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
+        validate_custom_search_index(search_range.index)
         self._ensure_program_mode()
         self._protocol.execute("CSP", search_range.to_wire_params())
 

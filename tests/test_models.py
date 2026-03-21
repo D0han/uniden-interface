@@ -150,17 +150,36 @@ class TestCloseCallSettings:
             bands=[True, False, True, True, False],
         )
         fields = original.to_wire_params()
-        assert fields == ["1", "1", "0", "10110"]
+        assert fields == ["1", "1", "0", "10110", "0"]
         restored = CloseCallSettings.from_wire_fields(fields)
         assert restored.mode == original.mode
         assert restored.alert_beep == original.alert_beep
         assert restored.alert_light == original.alert_light
         assert restored.bands == original.bands
+        assert restored.cc_override == original.cc_override
+
+    def test_cc_override_roundtrip(self) -> None:
+        original = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=True,
+            bands=[True, True, True, True, True],
+            cc_override=True,
+        )
+        fields = original.to_wire_params()
+        assert fields[-1] == "1"
+        restored = CloseCallSettings.from_wire_fields(fields)
+        assert restored.cc_override is True
+
+    def test_from_wire_without_cc_override(self) -> None:
+        fields = ["1", "0", "0", "11111"]
+        settings = CloseCallSettings.from_wire_fields(fields)
+        assert settings.cc_override is False
 
 
 class TestSearchSettings:
     def test_roundtrip(self) -> None:
-        original = SearchSettings(delay=3, direction=SearchDirection.REVERSE)
+        original = SearchSettings(delay=Delay.THREE, direction=SearchDirection.REVERSE)
         fields = original.to_wire_params()
         restored = SearchSettings.from_wire_fields(fields)
         assert restored.delay == original.delay

@@ -131,11 +131,16 @@ class Channel:
         )
 
 
-def _parse_bitmask(wire: str, length: int = 10) -> list[bool]:
-    """Parse a bitmask string like '1001100110' into a list of bools."""
-    if len(wire) < length:
-        raise ValueError(f"Expected bitmask of length {length}, got {len(wire)}")
-    return [c == "1" for c in wire[:length]]
+def _parse_bitmask(wire: str, length: int | None = None) -> list[bool]:
+    """Parse a bitmask string like '1001100110' into a list of bools.
+
+    If length is None, parses the full wire string (device-adaptive).
+    If length is given, requires at least that many chars and truncates.
+    """
+    actual = length if length is not None else len(wire)
+    if len(wire) < actual:
+        raise ValueError(f"Expected bitmask of length {actual}, got {len(wire)}")
+    return [c == "1" for c in wire[:actual]]
 
 
 def _format_bitmask(bits: list[bool]) -> str:
@@ -193,6 +198,7 @@ class CloseCallSettings:
     alert_beep: bool = False
     alert_light: bool = False
     bands: list[bool] = field(default_factory=lambda: [True] * 5)
+    cc_override: bool = False
 
     def to_wire_params(self) -> list[str]:
         return [
@@ -200,6 +206,7 @@ class CloseCallSettings:
             "1" if self.alert_beep else "0",
             "1" if self.alert_light else "0",
             _format_bitmask(self.bands),
+            "1" if self.cc_override else "0",
         ]
 
     @classmethod
@@ -208,7 +215,8 @@ class CloseCallSettings:
             mode=CloseCallMode(int(fields[0])),
             alert_beep=fields[1] == "1",
             alert_light=fields[2] == "1",
-            bands=_parse_bitmask(fields[3], 5),
+            bands=_parse_bitmask(fields[3]),
+            cc_override=fields[4] == "1" if len(fields) > 4 else False,
         )
 
 
@@ -216,15 +224,15 @@ class CloseCallSettings:
 class SearchSettings:
     """Search/Close Call settings (SCO command)."""
 
-    delay: int = 2
+    delay: Delay = Delay.TWO
     direction: SearchDirection = SearchDirection.FORWARD
 
     def to_wire_params(self) -> list[str]:
-        return [str(self.delay), str(self.direction.value)]
+        return [str(self.delay.value), str(self.direction.value)]
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> SearchSettings:
-        return cls(delay=int(fields[0]), direction=SearchDirection(int(fields[1])))
+        return cls(delay=Delay(int(fields[0])), direction=SearchDirection(int(fields[1])))
 
 
 @dataclass

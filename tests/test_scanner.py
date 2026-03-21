@@ -251,7 +251,7 @@ class TestProgramCommands:
     ) -> None:
         mock_transport.queue_response("SCO,3,1")
         settings = scanner_in_prg.get_search_settings()
-        assert settings.delay == 3
+        assert settings.delay == Delay.THREE
         assert settings.direction == SearchDirection.REVERSE
 
     def test_set_search_settings(
@@ -259,9 +259,33 @@ class TestProgramCommands:
     ) -> None:
         mock_transport.queue_response("SCO,OK")
         scanner_in_prg.set_search_settings(
-            SearchSettings(delay=2, direction=SearchDirection.FORWARD)
+            SearchSettings(delay=Delay.TWO, direction=SearchDirection.FORWARD)
         )
         assert "SCO,2,0" in mock_transport.get_sent()
+
+    def test_set_search_settings_validates_delay(self, scanner_in_prg: Scanner) -> None:
+        # Bypass the Delay enum to pass a raw invalid int
+        settings = SearchSettings(delay=Delay.TWO, direction=SearchDirection.FORWARD)
+        object.__setattr__(settings, "delay", 6)  # force invalid value
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_search_settings(settings)
+
+    def test_get_custom_search_range_validates_index(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.get_custom_search_range(0)
+
+    def test_get_custom_search_range_validates_index_high(self, scanner_in_prg: Scanner) -> None:
+        with pytest.raises(ValidationError):
+            scanner_in_prg.get_custom_search_range(11)
+
+    def test_set_custom_search_range_validates_index(self, scanner_in_prg: Scanner) -> None:
+        csr = CustomSearchRange(
+            index=0,
+            lower=Frequency.from_mhz("25.0"),
+            upper=Frequency.from_mhz("50.0"),
+        )
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_custom_search_range(csr)
 
     def test_get_empty_channel(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -323,7 +347,7 @@ class TestProgramCommands:
             bands=[True, True, True, True, True],
         )
         scanner_in_prg.set_close_call(cc)
-        assert "CLC,0,0,1,11111" in mock_transport.get_sent()
+        assert "CLC,0,0,1,11111,0" in mock_transport.get_sent()
 
     def test_get_service_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
