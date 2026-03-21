@@ -69,30 +69,32 @@ def _handle_errors(port: str) -> Iterator[None]:
     try:
         yield
     except TransportError as e:
-        click.echo(f"Error: {e}", err=True)
+        click.echo(f"Error: {e} (port: {port})", err=True)
         click.echo("Hint: Check the port (-p) and that the scanner is connected via USB.", err=True)
         raise SystemExit(1) from None
     except ValidationError as e:
         click.echo(f"Error: {e}", err=True)
         raise SystemExit(1) from None
     except CommandNotAvailableError as e:
-        click.echo(f"Error: {e}", err=True)
+        click.echo(f"Error: {e} (port: {port})", err=True)
         click.echo("Hint: Try disconnecting and reconnecting the scanner.", err=True)
         raise SystemExit(1) from None
     except CommandError as e:
-        click.echo(f"Error: {e}", err=True)
+        click.echo(f"Error: {e} (port: {port})", err=True)
         click.echo("Hint: The scanner may be busy — try again or power cycle.", err=True)
         raise SystemExit(1) from None
     except UnidenError as e:
-        click.echo(f"Error: {e}", err=True)
+        click.echo(f"Error: {e} (port: {port})", err=True)
         raise SystemExit(1) from None
     except (OSError, ValueError) as e:
-        click.echo(f"Error: {e}", err=True)
+        click.echo(f"Error: {e} (port: {port})", err=True)
         raise SystemExit(1) from None
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
-@click.option("--port", "-p", default="/dev/ttyACM0", help="Serial port")
+@click.option(
+    "--port", "-p", default="/dev/ttyACM0", help="Serial port or URL (e.g. socket://host:port)"
+)
 @click.option("--baudrate", "-b", default=9600, help="Baud rate")
 @click.pass_context
 def main(ctx: click.Context, port: str, baudrate: int) -> None:

@@ -121,6 +121,12 @@ ls /dev/tty.usbmodem*
 Get-PnpDevice -Class Ports
 ```
 
+The `--port` option also accepts pyserial URL schemes for remote and virtual connections (see [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)):
+
+```bash
+uniden-scanner -p socket://192.168.1.10:54321 info
+```
+
 ### Global options
 
 ```
@@ -129,7 +135,7 @@ uniden-scanner [--port PORT] [--baudrate RATE] COMMAND
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-p, --port` | `/dev/ttyACM0` | Serial port |
+| `-p, --port` | `/dev/ttyACM0` | Serial port or URL (e.g. `socket://host:port`) |
 | `-b, --baudrate` | `9600` | Baud rate |
 
 ### Commands
@@ -461,6 +467,94 @@ index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priori
 1,Police,155.3125,1553125,FM,0,2,False,False
 2,Fire,154.0000,1540000,NFM,76,2,False,True
 ```
+
+## Remote & Virtual Serial Ports
+
+The `--port` option accepts any [pyserial URL handler](https://pyserial.readthedocs.io/en/latest/url_handlers.html) in addition to local device paths. This enables remote scanner access without installing extra tools on the client.
+
+### Direct TCP socket (simplest)
+
+Expose the scanner's serial port as a TCP socket on the server, then connect from any machine on the network.
+
+**Server** (machine with the scanner connected via USB):
+
+```bash
+socat tcp-l:54321,reuseaddr /dev/ttyACM0,b9600,raw,echo=0
+```
+
+**Client** (any machine on the network):
+
+```bash
+uniden-scanner -p socket://192.168.1.10:54321 info
+```
+
+No socat or other tools needed on the client — pyserial's `socket://` handler connects directly.
+
+To keep the server running after a client disconnects, wrap it in a restart loop or a systemd unit. Do **not** use socat's `fork` option — the serial port is single-client and `fork` causes races.
+
+### Secure remote access (SSH tunnel)
+
+For access over the internet or untrusted networks, wrap the TCP socket in an SSH tunnel.
+
+**Server** — run the same socat command as above (listening on localhost only):
+
+```bash
+socat tcp-l:54321,reuseaddr,bind=127.0.0.1 /dev/ttyACM0,b9600,raw,echo=0
+```
+
+**Client** — open an SSH tunnel, then connect through it:
+
+```bash
+ssh -L 54321:127.0.0.1:54321 user@server -N &
+uniden-scanner -p socket://127.0.0.1:54321 info
+```
+
+### RFC 2217 with ser2net
+
+[ser2net](https://github.com/cminyard/ser2net) is a purpose-built serial-to-network proxy that supports RFC 2217 baud rate negotiation.
+
+**Server** — install ser2net and configure:
+
+```yaml
+# /etc/ser2net.yaml
+connection: &scanner
+  accepter: tcp,2217
+  connector: serialdev,/dev/ttyACM0,9600n81,local
+  options:
+    kickolduser: true
+```
+
+```bash
+sudo systemctl start ser2net
+```
+
+**Client:**
+
+```bash
+uniden-scanner -p rfc2217://192.168.1.10:2217 info
+```
+
+RFC 2217 negotiates serial parameters (baud rate, data bits, parity) over the network, so the client's `--baudrate` flag is forwarded to the remote serial port.
+
+### Debugging serial traffic
+
+Use pyserial's `spy://` wrapper to log all bytes sent and received:
+
+```bash
+# Log traffic to stderr while using a local port
+uniden-scanner -p spy:///dev/ttyACM0 info
+
+# Log traffic through a remote connection
+uniden-scanner -p spy://socket://192.168.1.10:54321 info
+```
+
+For verbose remote debugging, add socat's debug flags on the **server** side only:
+
+```bash
+socat -d -d -v -x tcp-l:54321,reuseaddr /dev/ttyACM0,b9600,raw,echo=0
+```
+
+This logs hex dumps of all traffic on the server. Remove `-d -d -v -x` for production use.
 
 ## Development
 

@@ -36,7 +36,9 @@ class SerialTransport:
 
     def open(self) -> None:
         try:
-            self._serial = serial_module.Serial(self._port, self._baudrate, timeout=self._timeout)
+            self._serial = serial_module.serial_for_url(
+                self._port, self._baudrate, timeout=self._timeout
+            )
         except serial_module.SerialException as e:
             raise TransportError(f"Failed to open {self._port}: {e}") from e
 

@@ -756,6 +756,7 @@ class TestCLIErrors:
         result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
+        assert "(port: /dev/ttyACM0)" in result.output
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
@@ -782,6 +783,22 @@ class TestCLIErrors:
         result = runner.invoke(main, ["-p", "/dev/ttyACM0", "info"])
         assert result.exit_code == 1
         assert "Error:" in result.output
+        assert "(port: /dev/ttyACM0)" in result.output
+        assert "Hint:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_command_not_available_error_shows_port(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.exceptions import CommandNotAvailableError
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_model.side_effect = CommandNotAvailableError("Command MDL not available")
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        result = runner.invoke(main, ["-p", "socket://192.168.1.10:54321", "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "(port: socket://192.168.1.10:54321)" in result.output
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
