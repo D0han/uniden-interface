@@ -448,13 +448,13 @@ class Scanner:
         for row in reader:
             ch = Channel(
                 index=int(row["index"]),
-                name=row.get("name", ""),
-                frequency=Frequency(raw=int(row["frequency_raw"])),
-                modulation=Modulation(row.get("modulation", "AUTO")),
-                ctcss_dcs=int(row.get("ctcss_dcs", "0")),
-                delay=Delay(int(row.get("delay", "2"))),
-                lockout=row.get("lockout", "").lower() in ("true", "1", "yes"),
-                priority=row.get("priority", "").lower() in ("true", "1", "yes"),
+                name=row.get("name") or "",
+                frequency=Frequency(raw=int(row.get("frequency_raw") or "0")),
+                modulation=Modulation(row.get("modulation") or "AUTO"),
+                ctcss_dcs=int(row.get("ctcss_dcs") or "0"),
+                delay=Delay(int(row.get("delay") or "2")),
+                lockout=(row.get("lockout") or "").lower() in ("true", "1", "yes"),
+                priority=(row.get("priority") or "").lower() in ("true", "1", "yes"),
             )
             channels.append(ch)
         return channels

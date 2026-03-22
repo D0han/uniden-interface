@@ -546,6 +546,20 @@ class TestImportExport:
         assert restored[0].frequency.raw == 1553125
         assert restored[0].lockout is True
 
+    def test_csv_import_empty_optional_fields(self, scanner: Scanner) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,155.3125,1553125,,,,,\n"
+        )
+        channels = scanner.import_channels_csv(csv_text)
+        assert len(channels) == 1
+        assert channels[0].name == "Test"
+        assert channels[0].frequency.raw == 1553125
+        assert channels[0].ctcss_dcs == 0
+        assert channels[0].delay == Delay.TWO
+        assert channels[0].lockout is False
+        assert channels[0].priority is False
+
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,"
