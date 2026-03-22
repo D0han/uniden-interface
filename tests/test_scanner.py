@@ -560,6 +560,19 @@ class TestImportExport:
         assert channels[0].lockout is False
         assert channels[0].priority is False
 
+    def test_csv_import_display_ctcss_dcs(self, scanner: Scanner) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Police,155.3125,1553125,FM,CTCSS 110.9,2,True,False\n"
+            "2,Fire,154.0000,1540000,FM,DCS 23,2,False,False\n"
+            "3,EMS,155.0000,1550000,FM,None,2,False,False\n"
+        )
+        channels = scanner.import_channels_csv(csv_text)
+        assert len(channels) == 3
+        assert channels[0].ctcss_dcs == 79
+        assert channels[1].ctcss_dcs == 128
+        assert channels[2].ctcss_dcs == 0
+
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,"

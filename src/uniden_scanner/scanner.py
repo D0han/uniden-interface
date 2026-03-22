@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from uniden_scanner.chirp import import_chirp_csv
+from uniden_scanner.ctcss_dcs import display_to_wire_code
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
@@ -451,7 +452,7 @@ class Scanner:
                 name=row.get("name") or "",
                 frequency=Frequency(raw=int(row.get("frequency_raw") or "0")),
                 modulation=Modulation(row.get("modulation") or "AUTO"),
-                ctcss_dcs=int(row.get("ctcss_dcs") or "0"),
+                ctcss_dcs=display_to_wire_code(row.get("ctcss_dcs") or "0"),
                 delay=Delay(int(row.get("delay") or "2")),
                 lockout=(row.get("lockout") or "").lower() in ("true", "1", "yes"),
                 priority=(row.get("priority") or "").lower() in ("true", "1", "yes"),

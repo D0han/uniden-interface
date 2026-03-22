@@ -214,3 +214,48 @@ def dcs_code_to_wire(code: int) -> int:
 def is_valid_wire_code(code: int) -> bool:
     """Check if a wire code is valid."""
     return code in SPECIAL_CODES or code in CTCSS_TONES or code in DCS_CODES
+
+
+_SPECIAL_BY_NAME: dict[str, int] = {v.lower(): k for k, v in SPECIAL_CODES.items()}
+
+
+def display_to_wire_code(text: str) -> int:
+    """Convert a display string or raw integer string to a wire code.
+
+    Accepts formats like:
+      "79"              -> 79  (raw wire code)
+      "CTCSS 110.9"    -> 79  (with or without "Hz")
+      "CTCSS 110.9 Hz" -> 79
+      "DCS 023"        -> 128
+      "DCS 23"         -> 128
+      "None"           -> 0
+      "Search"         -> 127
+      "No Tone"        -> 240
+    """
+    text = text.strip()
+    if not text:
+        return CTCSS_DCS_NONE
+
+    # Try raw integer first
+    try:
+        return int(text)
+    except ValueError:
+        pass
+
+    lower = text.lower()
+
+    # Special names
+    if lower in _SPECIAL_BY_NAME:
+        return _SPECIAL_BY_NAME[lower]
+
+    # "CTCSS 110.9" or "CTCSS 110.9 Hz"
+    if lower.startswith("ctcss"):
+        freq = text[5:].strip().removesuffix("Hz").removesuffix("hz").strip()
+        return ctcss_freq_to_wire(freq)
+
+    # "DCS 023" or "DCS 23"
+    if lower.startswith("dcs"):
+        code_str = text[3:].strip()
+        return dcs_code_to_wire(int(code_str))
+
+    raise ValueError(f"Unrecognized CTCSS/DCS value: {text!r}")

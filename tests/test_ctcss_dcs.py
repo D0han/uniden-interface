@@ -8,6 +8,7 @@ from uniden_scanner.ctcss_dcs import (
     SPECIAL_CODES,
     ctcss_freq_to_wire,
     dcs_code_to_wire,
+    display_to_wire_code,
     is_valid_wire_code,
     wire_code_to_display,
 )
@@ -89,6 +90,50 @@ class TestReverseLookup:
     def test_dcs_invalid(self) -> None:
         with pytest.raises(ValueError):
             dcs_code_to_wire(999)
+
+
+class TestDisplayToWireCode:
+    def test_raw_integer(self) -> None:
+        assert display_to_wire_code("79") == 79
+
+    def test_ctcss_display(self) -> None:
+        assert display_to_wire_code("CTCSS 110.9") == 79
+
+    def test_ctcss_display_with_hz(self) -> None:
+        assert display_to_wire_code("CTCSS 110.9 Hz") == 79
+
+    def test_dcs_display(self) -> None:
+        assert display_to_wire_code("DCS 23") == 128
+
+    def test_dcs_display_leading_zero(self) -> None:
+        assert display_to_wire_code("DCS 023") == 128
+
+    def test_none_string(self) -> None:
+        assert display_to_wire_code("None") == 0
+
+    def test_search_string(self) -> None:
+        assert display_to_wire_code("Search") == 127
+
+    def test_no_tone_string(self) -> None:
+        assert display_to_wire_code("No Tone") == 240
+
+    def test_empty_string(self) -> None:
+        assert display_to_wire_code("") == 0
+
+    def test_whitespace(self) -> None:
+        assert display_to_wire_code("  CTCSS 100.0 Hz  ") == 76
+
+    def test_invalid_raises(self) -> None:
+        with pytest.raises(ValueError, match="Unrecognized"):
+            display_to_wire_code("bogus")
+
+    def test_roundtrip_ctcss(self) -> None:
+        display = wire_code_to_display(79)
+        assert display_to_wire_code(display) == 79
+
+    def test_roundtrip_dcs(self) -> None:
+        display = wire_code_to_display(128)
+        assert display_to_wire_code(display) == 128
 
 
 class TestIsValidWireCode:
