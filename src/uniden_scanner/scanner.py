@@ -38,6 +38,7 @@ from uniden_scanner.models import (
 from uniden_scanner.protocol import ProtocolHandler
 from uniden_scanner.transport import SerialTransport, Transport
 from uniden_scanner.validators import (
+    FREQ_MAX_RAW,
     validate_channel_index,
     validate_channel_name,
     validate_charge_time,
@@ -442,6 +443,32 @@ class Scanner:
         return output.getvalue()
 
     @staticmethod
+    def _parse_csv_frequency(row: dict[str, str]) -> Frequency:
+        """Parse frequency from a CSV row, accepting multiple formats.
+
+        Prefers frequency_mhz (unambiguous). Falls back to frequency_raw,
+        auto-detecting Hz values (> FREQ_MAX_RAW) and converting them.
+        """
+        mhz = row.get("frequency_mhz") or ""
+        raw = row.get("frequency_raw") or ""
+
+        if mhz and mhz != "0":
+            return Frequency.from_mhz(mhz)
+
+        if not raw or raw == "0":
+            return Frequency()
+
+        raw_int = int(raw)
+        if raw_int == 0:
+            return Frequency()
+
+        # If the value exceeds the max raw range, it's likely Hz — convert
+        if raw_int > FREQ_MAX_RAW:
+            raw_int = raw_int // 100
+
+        return Frequency(raw=raw_int)
+
+    @staticmethod
     def import_channels_csv(csv_text: str) -> list[Channel]:
         """Import channels from CSV string."""
         reader = csv.DictReader(io.StringIO(csv_text))
@@ -450,7 +477,7 @@ class Scanner:
             ch = Channel(
                 index=int(row["index"]),
                 name=row.get("name") or "",
-                frequency=Frequency(raw=int(row.get("frequency_raw") or "0")),
+                frequency=Scanner._parse_csv_frequency(row),
                 modulation=Modulation(row.get("modulation") or "AUTO"),
                 ctcss_dcs=display_to_wire_code(row.get("ctcss_dcs") or "0"),
                 delay=Delay(int(row.get("delay") or "2")),
