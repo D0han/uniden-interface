@@ -6,6 +6,7 @@ import contextlib
 import csv
 import io
 import json
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -30,6 +31,8 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    ScannerSnapshot,
+    ScannerStatus,
     SearchSettings,
     ServiceSearchGroup,
     channel_from_dict,
@@ -62,6 +65,8 @@ class Scanner:
         self._transport = transport
         self._protocol = ProtocolHandler(transport)
         self._in_program_mode = False
+        self._lock = threading.RLock()
+        self.on_connection_lost: Callable[[TransportError], None] | None = None
 
     @classmethod
     def connect(cls, port: str, baudrate: int = 9600, timeout: float = 2.0) -> Scanner:
@@ -112,17 +117,27 @@ class Scanner:
         if self._transport.is_open:
             self._transport.close()
 
+    def _execute(self, command: str, params: list[str] | None = None) -> list[str]:
+        """Thread-safe command execution with connection-lost callback."""
+        with self._lock:
+            try:
+                return self._protocol.execute(command, params)
+            except TransportError as exc:
+                if self.on_connection_lost is not None:
+                    self.on_connection_lost(exc)
+                raise
+
     # --- Program mode management ---
 
     def _enter_program_mode(self) -> None:
         try:
-            self._protocol.execute("PRG")
+            self._execute("PRG")
         except CommandNotAvailableError as exc:
             raise ProgramModeError("Failed to enter program mode") from exc
         self._in_program_mode = True
 
     def _exit_program_mode(self) -> None:
-        self._protocol.execute("EPG")
+        self._execute("EPG")
         self._in_program_mode = False
 
     def _ensure_program_mode(self) -> None:
@@ -143,109 +158,263 @@ class Scanner:
 
     def get_model(self) -> str:
         """MDL — Get scanner model name."""
-        fields = self._protocol.execute("MDL")
+        fields = self._execute("MDL")
         return fields[0] if fields else ""
 
     def get_version(self) -> str:
         """VER — Get firmware version."""
-        fields = self._protocol.execute("VER")
+        fields = self._execute("VER")
         return fields[0] if fields else ""
 
     def get_volume(self) -> int:
         """VOL — Get current volume level (0-15)."""
-        fields = self._protocol.execute("VOL")
+        fields = self._execute("VOL")
         return int(fields[0])
 
     def set_volume(self, level: int) -> None:
         """VOL,level — Set volume level (0-15)."""
         validate_volume(level)
-        self._protocol.execute("VOL", [str(level)])
+        self._execute("VOL", [str(level)])
 
     def get_squelch(self) -> int:
         """SQL — Get current squelch level (0-15)."""
-        fields = self._protocol.execute("SQL")
+        fields = self._execute("SQL")
         return int(fields[0])
 
     def set_squelch(self, level: int) -> None:
         """SQL,level — Set squelch level (0-15)."""
         validate_squelch(level)
-        self._protocol.execute("SQL", [str(level)])
+        self._execute("SQL", [str(level)])
+
+    # --- Real-time status (undocumented commands) ---
+
+    def get_status(self) -> ScannerStatus:
+        """GLG — Get real-time scanner reception status.
+
+        Returns the current scanner state: frequency, modulation, channel,
+        squelch open/closed, CTCSS/DCS, and mute status.  When the scanner
+        is actively scanning (no reception), the returned status will have an
+        empty frequency and ``is_scanning`` will be True.
+
+        This is an undocumented command confirmed working on UBC125XLT.
+        It works **outside** program mode and does not interrupt scanning.
+        """
+        fields = self._execute("GLG")
+        return ScannerStatus.from_glg_fields(fields)
+
+    def get_signal_strength(self) -> tuple[int, Frequency] | None:
+        """PWR — Get signal strength and frequency (undocumented).
+
+        Returns ``(rssi, frequency)`` where rssi is a raw 0-1023 A/D value,
+        or ``None`` if the command is not supported by this scanner.
+        """
+        try:
+            fields = self._execute("PWR")
+        except (CommandError, CommandNotAvailableError):
+            return None
+        if not fields or len(fields) < 2:
+            return None
+        try:
+            rssi = int(fields[0])
+            freq = Frequency(raw=int(fields[1])) if fields[1] else Frequency()
+            return rssi, freq
+        except (ValueError, IndexError):
+            return None
+
+    # --- Connection management ---
+
+    def ping(self) -> bool:
+        """Send MDL as a lightweight health check.
+
+        Returns True if the scanner responds, False on any error.
+        """
+        try:
+            self._execute("MDL")
+            return True
+        except Exception:
+            return False
+
+    def reconnect(self) -> None:
+        """Close and reopen the transport, resetting program mode state.
+
+        Useful after a connection drop in long-running monitoring sessions.
+        """
+        with self._lock:
+            if self._in_program_mode:
+                self._in_program_mode = False
+            if self._transport.is_open:
+                self._transport.close()
+            self._transport.open()
+
+    # --- Raw protocol access ---
+
+    def execute_raw(self, command: str, params: list[str] | None = None) -> list[str]:
+        """Send an arbitrary command and return raw parsed response fields.
+
+        Thread-safe but performs no validation or program-mode management.
+        Useful for experimenting with undocumented commands.
+        """
+        return self._execute(command, params)
+
+    def send_raw(self, data: str) -> str:
+        """Write arbitrary bytes and read a raw response line.
+
+        Bypasses the ProtocolHandler entirely.  The caller is responsible
+        for framing (add ``\\r`` if needed).  Returns the raw response
+        string (stripped of the trailing ``\\r``).
+        """
+        with self._lock:
+            self._transport.write(data.encode("ascii"))
+            raw = self._transport.read_until(b"\r")
+            return raw.decode("ascii").strip()
+
+    # --- Snapshot / restore ---
+
+    def snapshot(
+        self,
+        include_channels: bool = False,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> ScannerSnapshot:
+        """Capture a complete snapshot of all configurable scanner state.
+
+        When *include_channels* is True the 500-channel download is included
+        (slow).  The optional *progress_callback* is forwarded to
+        ``download_all_channels``.
+        """
+        snap = ScannerSnapshot(
+            volume=self.get_volume(),
+            squelch=self.get_squelch(),
+            backlight=self.get_backlight(),
+            contrast=self.get_contrast(),
+            charge_time=self.get_charge_time(),
+            keypad=self.get_keypad(),
+            priority=self.get_priority(),
+            weather_alert=self.get_weather_alert(),
+            search_settings=self.get_search_settings(),
+            close_call=self.get_close_call(),
+            channel_group=self.get_channel_group(),
+            service_search_group=self.get_service_search_group(),
+            custom_search_group=self.get_custom_search_group(),
+            custom_search_ranges=[self.get_custom_search_range(i) for i in range(1, 11)],
+        )
+        if include_channels:
+            snap.channels = self.download_all_channels(progress_callback)
+        return snap
+
+    def restore(
+        self,
+        snap: ScannerSnapshot,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> None:
+        """Restore scanner state from a previously captured snapshot."""
+        self.set_volume(snap.volume)
+        self.set_squelch(snap.squelch)
+        self.set_backlight(snap.backlight)
+        self.set_contrast(snap.contrast)
+        self.set_charge_time(snap.charge_time)
+        self.set_keypad(snap.keypad)
+        self.set_priority(snap.priority)
+        self.set_weather_alert(snap.weather_alert)
+        self.set_search_settings(snap.search_settings)
+        self.set_close_call(snap.close_call)
+        self.set_channel_group(snap.channel_group)
+        self.set_service_search_group(snap.service_search_group)
+        self.set_custom_search_group(snap.custom_search_group)
+        for sr in snap.custom_search_ranges:
+            self.set_custom_search_range(sr)
+        if snap.channels is not None:
+            self.upload_channels(
+                snap.channels, skip_empty=False, progress_callback=progress_callback
+            )
+
+    @contextmanager
+    def monitoring_session(self, include_channels: bool = False) -> Iterator[Scanner]:
+        """Context manager that snapshots state on entry and restores on exit.
+
+        Use this to reconfigure the scanner for a monitoring session while
+        guaranteeing the original configuration is restored afterward.
+        """
+        snap = self.snapshot(include_channels=include_channels)
+        try:
+            yield self
+        finally:
+            self.restore(snap)
 
     # --- Program-mode commands ---
 
     def get_backlight(self) -> BacklightMode:
         """BLT — Get backlight mode."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("BLT")
+        fields = self._execute("BLT")
         return BacklightMode(fields[0])
 
     def set_backlight(self, mode: BacklightMode) -> None:
         """BLT,mode — Set backlight mode."""
         self._ensure_program_mode()
-        self._protocol.execute("BLT", [mode.value])
+        self._execute("BLT", [mode.value])
 
     def get_charge_time(self) -> int:
         """BSV — Get battery charge time in hours (1-16)."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("BSV")
+        fields = self._execute("BSV")
         return int(fields[0])
 
     def set_charge_time(self, hours: int) -> None:
         """BSV,hours — Set battery charge time (1-16)."""
         validate_charge_time(hours)
         self._ensure_program_mode()
-        self._protocol.execute("BSV", [str(hours)])
+        self._execute("BSV", [str(hours)])
 
     def clear_all_memory(self) -> None:
         """CLR — Clear all channels in memory."""
         self._ensure_program_mode()
-        self._protocol.execute("CLR")
+        self._execute("CLR")
 
     def get_keypad(self) -> KeypadSettings:
         """KBP — Get keypad lock and beep settings."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("KBP")
+        fields = self._execute("KBP")
         return KeypadSettings.from_wire_fields(fields)
 
     def set_keypad(self, settings: KeypadSettings) -> None:
         """KBP,lock,beep — Set keypad settings."""
         self._ensure_program_mode()
-        self._protocol.execute("KBP", settings.to_wire_params())
+        self._execute("KBP", settings.to_wire_params())
 
     def get_priority(self) -> PriorityMode:
         """PRI — Get priority mode."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("PRI")
+        fields = self._execute("PRI")
         return PriorityMode(int(fields[0]))
 
     def set_priority(self, mode: PriorityMode) -> None:
         """PRI,mode — Set priority mode."""
         self._ensure_program_mode()
-        self._protocol.execute("PRI", [str(mode.value)])
+        self._execute("PRI", [str(mode.value)])
 
     def get_channel_group(self) -> ScannerGroup:
         """SCG — Get channel group enable/disable bitmask."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("SCG")
+        fields = self._execute("SCG")
         return ScannerGroup.from_wire(fields[0])
 
     def set_channel_group(self, group: ScannerGroup) -> None:
         """SCG,bitmask — Set channel group enable/disable."""
         validate_group_bitmask(group.groups)
         self._ensure_program_mode()
-        self._protocol.execute("SCG", [group.to_wire()])
+        self._execute("SCG", [group.to_wire()])
 
     def delete_channel(self, index: int) -> None:
         """DCH,index — Delete a channel."""
         validate_channel_index(index)
         self._ensure_program_mode()
-        self._protocol.execute("DCH", [str(index)])
+        self._execute("DCH", [str(index)])
 
     def get_channel(self, index: int) -> Channel:
         """CIN,index — Get channel settings."""
         validate_channel_index(index)
         self._ensure_program_mode()
-        fields = self._protocol.execute("CIN", [str(index)])
+        fields = self._execute("CIN", [str(index)])
         return Channel.from_wire_fields(fields)
 
     def set_channel(self, channel: Channel) -> None:
@@ -256,26 +425,26 @@ class Scanner:
             validate_channel_name(channel.name)
             validate_delay(channel.delay)
         self._ensure_program_mode()
-        self._protocol.execute("CIN", channel.to_wire_params())
+        self._execute("CIN", channel.to_wire_params())
 
     def get_search_settings(self) -> SearchSettings:
         """SCO — Get search/close call settings."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("SCO")
+        fields = self._execute("SCO")
         return SearchSettings.from_wire_fields(fields)
 
     def set_search_settings(self, settings: SearchSettings) -> None:
         """SCO,delay,direction — Set search settings."""
         validate_delay(settings.delay)
         self._ensure_program_mode()
-        self._protocol.execute("SCO", settings.to_wire_params())
+        self._execute("SCO", settings.to_wire_params())
 
     def get_global_lockout_frequencies(self) -> list[Frequency]:
         """GLF — Get all global lockout frequencies (iterative)."""
         self._ensure_program_mode()
         frequencies: list[Frequency] = []
         while True:
-            fields = self._protocol.execute("GLF")
+            fields = self._execute("GLF")
             if not fields or fields[0] in ("", "00000000", "-1"):
                 break
             raw = int(fields[0])
@@ -288,84 +457,84 @@ class Scanner:
         """LOF,freq — Add a frequency to the global lockout list."""
         validate_frequency_range(freq.raw)
         self._ensure_program_mode()
-        self._protocol.execute("LOF", [freq.wire_format])
+        self._execute("LOF", [freq.wire_format])
 
     def unlock_frequency(self, freq: Frequency) -> None:
         """ULF,freq — Remove a frequency from the global lockout list."""
         validate_frequency_range(freq.raw)
         self._ensure_program_mode()
-        self._protocol.execute("ULF", [freq.wire_format])
+        self._execute("ULF", [freq.wire_format])
 
     def get_close_call(self) -> CloseCallSettings:
         """CLC — Get Close Call settings."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("CLC")
+        fields = self._execute("CLC")
         return CloseCallSettings.from_wire_fields(fields)
 
     def set_close_call(self, settings: CloseCallSettings) -> None:
         """CLC,params... — Set Close Call settings."""
         self._ensure_program_mode()
-        self._protocol.execute("CLC", settings.to_wire_params())
+        self._execute("CLC", settings.to_wire_params())
 
     def get_service_search_group(self) -> ServiceSearchGroup:
         """SSG — Get service search group bitmask."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("SSG")
+        fields = self._execute("SSG")
         return ServiceSearchGroup.from_wire(fields[0])
 
     def set_service_search_group(self, group: ServiceSearchGroup) -> None:
         """SSG,bitmask — Set service search group."""
         validate_group_bitmask(group.groups)
         self._ensure_program_mode()
-        self._protocol.execute("SSG", [group.to_wire()])
+        self._execute("SSG", [group.to_wire()])
 
     def get_custom_search_group(self) -> CustomSearchGroup:
         """CSG — Get custom search group bitmask."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("CSG")
+        fields = self._execute("CSG")
         return CustomSearchGroup.from_wire(fields[0])
 
     def set_custom_search_group(self, group: CustomSearchGroup) -> None:
         """CSG,bitmask — Set custom search group."""
         validate_group_bitmask(group.groups)
         self._ensure_program_mode()
-        self._protocol.execute("CSG", [group.to_wire()])
+        self._execute("CSG", [group.to_wire()])
 
     def get_custom_search_range(self, index: int) -> CustomSearchRange:
         """CSP,index — Get custom search range."""
         validate_custom_search_index(index)
         self._ensure_program_mode()
-        fields = self._protocol.execute("CSP", [str(index)])
+        fields = self._execute("CSP", [str(index)])
         return CustomSearchRange.from_wire_fields(fields)
 
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
         validate_custom_search_index(search_range.index)
         self._ensure_program_mode()
-        self._protocol.execute("CSP", search_range.to_wire_params())
+        self._execute("CSP", search_range.to_wire_params())
 
     def get_weather_alert(self) -> bool:
         """WXS — Get weather alert priority setting."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("WXS")
+        fields = self._execute("WXS")
         return fields[0] == "1"
 
     def set_weather_alert(self, enabled: bool) -> None:
         """WXS,flag — Set weather alert priority."""
         self._ensure_program_mode()
-        self._protocol.execute("WXS", ["1" if enabled else "0"])
+        self._execute("WXS", ["1" if enabled else "0"])
 
     def get_contrast(self) -> int:
         """CNT — Get display contrast (1-15)."""
         self._ensure_program_mode()
-        fields = self._protocol.execute("CNT")
+        fields = self._execute("CNT")
         return int(fields[0])
 
     def set_contrast(self, level: int) -> None:
         """CNT,level — Set display contrast (1-15)."""
         validate_contrast(level)
         self._ensure_program_mode()
-        self._protocol.execute("CNT", [str(level)])
+        self._execute("CNT", [str(level)])
 
     # --- Bulk operations ---
 
@@ -376,7 +545,7 @@ class Scanner:
         self._ensure_program_mode()
         channels: list[Channel] = []
         for i in range(1, 501):
-            fields = self._protocol.execute("CIN", [str(i)])
+            fields = self._execute("CIN", [str(i)])
             ch = Channel.from_wire_fields(fields)
             channels.append(ch)
             if progress_callback:
@@ -401,7 +570,7 @@ class Scanner:
                 validate_frequency_range(ch.frequency.raw)
                 validate_channel_name(ch.name)
                 validate_delay(ch.delay)
-            self._protocol.execute("CIN", ch.to_wire_params())
+            self._execute("CIN", ch.to_wire_params())
             uploaded += 1
             if progress_callback:
                 progress_callback(uploaded, total)

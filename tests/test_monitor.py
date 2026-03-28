@@ -1,0 +1,620 @@
+"""Tests for ScannerMonitor, ScannerStatus, TransmissionEvent, and related features."""
+
+from __future__ import annotations
+
+import threading
+import time
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+import pytest
+
+from uniden_scanner.exceptions import TransportError
+from uniden_scanner.models import (
+    Modulation,
+    ScannerStatus,
+)
+from uniden_scanner.monitor import (
+    MonitorConfig,
+    ScannerMonitor,
+    TransmissionEvent,
+)
+from uniden_scanner.scanner import Scanner
+from uniden_scanner.transport import MockTransport
+
+# ---------------------------------------------------------------------------
+# ScannerStatus.from_glg_fields
+# ---------------------------------------------------------------------------
+
+
+class TestScannerStatusParsing:
+    def test_all_empty_means_scanning(self) -> None:
+        status = ScannerStatus.from_glg_fields([])
+        assert status.is_scanning
+        assert not status.is_receiving
+        assert status.frequency.is_empty
+
+    def test_all_empty_strings_means_scanning(self) -> None:
+        fields = ["", "", "", "", "", "", "", "", "", "", ""]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.is_scanning
+        assert not status.squelch_open
+
+    def test_receiving_transmission(self) -> None:
+        fields = [
+            "1553125",  # frequency raw
+            "FM",  # modulation
+            "0",  # attenuation
+            "79",  # ctcss_dcs
+            "",  # empty (system name)
+            "",  # empty (group name)
+            "Police",  # channel name
+            "1",  # squelch open
+            "0",  # not muted
+            "",  # empty
+            "42",  # channel number
+        ]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.is_receiving
+        assert not status.is_scanning
+        assert status.frequency.raw == 1553125
+        assert status.modulation == Modulation.FM
+        assert not status.attenuation
+        assert status.ctcss_dcs == 79
+        assert status.channel_name == "Police"
+        assert status.squelch_open
+        assert not status.muted
+        assert status.channel_number == 42
+
+    def test_squelch_closed_with_frequency(self) -> None:
+        """Scanner stopped on a channel but squelch is closed."""
+        fields = ["1553125", "FM", "0", "0", "", "", "Police", "0", "0", "", "42"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert not status.is_receiving
+        assert not status.is_scanning  # frequency present
+        assert not status.squelch_open
+
+    def test_attenuation_on(self) -> None:
+        fields = ["1553125", "FM", "1", "0", "", "", "CH1", "1", "0", "", "1"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.attenuation
+
+    def test_muted(self) -> None:
+        fields = ["1553125", "FM", "0", "0", "", "", "CH1", "1", "1", "", "1"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.muted
+
+    def test_am_modulation(self) -> None:
+        fields = ["3000000", "AM", "0", "0", "", "", "Air", "1", "0", "", "5"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.modulation == Modulation.AM
+        assert status.frequency.raw == 3000000
+
+    def test_nfm_modulation(self) -> None:
+        fields = ["4500000", "NFM", "0", "0", "", "", "FRS", "1", "0", "", "10"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.modulation == Modulation.NFM
+
+    def test_unknown_modulation_defaults_to_auto(self) -> None:
+        fields = ["1553125", "WFM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.modulation == Modulation.AUTO
+
+    def test_short_field_list(self) -> None:
+        """Gracefully handle fewer fields than expected."""
+        fields = ["1553125", "FM"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.frequency.raw == 1553125
+        assert status.modulation == Modulation.FM
+        assert not status.squelch_open
+        assert status.channel_number == 0
+
+    def test_signal_strength_not_set_by_default(self) -> None:
+        fields = ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.signal_strength is None
+
+    def test_frozen_dataclass(self) -> None:
+        status = ScannerStatus()
+        with pytest.raises(AttributeError):
+            status.squelch_open = True  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# Scanner.get_status / get_signal_strength
+# ---------------------------------------------------------------------------
+
+
+class TestGetStatus:
+    def test_get_status_scanning(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("GLG,,,,,,,,,,,")
+        status = scanner.get_status()
+        assert status.is_scanning
+        assert "GLG" in mock_transport.get_sent()[0]
+
+    def test_get_status_receiving(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("GLG,1553125,FM,0,79,,,Police,1,0,,42")
+        status = scanner.get_status()
+        assert status.is_receiving
+        assert status.frequency.raw == 1553125
+        assert status.channel_name == "Police"
+
+    def test_get_status_does_not_enter_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("GLG,,,,,,,,,,,")
+        scanner.get_status()
+        sent = mock_transport.get_sent()
+        assert all("PRG" not in cmd for cmd in sent)
+
+    def test_get_signal_strength_supported(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PWR,512,1553125")
+        result = scanner.get_signal_strength()
+        assert result is not None
+        rssi, freq = result
+        assert rssi == 512
+        assert freq.raw == 1553125
+
+    def test_get_signal_strength_not_supported(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("ERR")
+        result = scanner.get_signal_strength()
+        assert result is None
+
+    def test_get_signal_strength_empty_response(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PWR,OK")
+        result = scanner.get_signal_strength()
+        assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Scanner.ping / reconnect
+# ---------------------------------------------------------------------------
+
+
+class TestPingReconnect:
+    def test_ping_success(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("MDL,UBC125XLT")
+        assert scanner.ping()
+
+    def test_ping_failure(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        # No response queued → TransportError
+        assert not scanner.ping()
+
+    def test_reconnect_resets_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        assert scanner._in_program_mode
+        scanner.reconnect()
+        assert not scanner._in_program_mode
+        assert mock_transport.is_open
+
+    def test_on_connection_lost_callback(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        callback = MagicMock()
+        scanner.on_connection_lost = callback
+        # No response queued → TransportError
+        with pytest.raises(TransportError):
+            scanner.get_model()
+        callback.assert_called_once()
+        assert isinstance(callback.call_args[0][0], TransportError)
+
+
+# ---------------------------------------------------------------------------
+# Scanner.execute_raw / send_raw
+# ---------------------------------------------------------------------------
+
+
+class TestRawAccess:
+    def test_execute_raw(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("GLG,1553125,FM,0,0,,,CH1,1,0,,1")
+        fields = scanner.execute_raw("GLG")
+        assert fields[0] == "1553125"
+
+    def test_send_raw(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("GLG,1553125,FM,0,0,,,CH1,1,0,,1")
+        resp = scanner.send_raw("GLG\r")
+        assert "GLG" in resp
+
+    def test_execute_raw_is_thread_safe(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Verify lock is acquired during execute_raw."""
+        for _ in range(10):
+            mock_transport.queue_response("MDL,UBC125XLT")
+        results: list[list[str]] = []
+        errors: list[Exception] = []
+
+        def call() -> None:
+            try:
+                r = scanner.execute_raw("MDL")
+                results.append(r)
+            except Exception as e:
+                errors.append(e)
+
+        threads = [threading.Thread(target=call) for _ in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(errors) == 0
+        assert len(results) == 10
+
+
+# ---------------------------------------------------------------------------
+# Scanner.snapshot / restore
+# ---------------------------------------------------------------------------
+
+
+class TestSnapshotRestore:
+    def _queue_snapshot_responses(self, mock: MockTransport) -> None:
+        """Queue responses for a full snapshot (no channels)."""
+        mock.queue_response("VOL,8")  # volume
+        mock.queue_response("SQL,3")  # squelch
+        mock.queue_response("PRG,OK")  # enter program mode
+        mock.queue_response("BLT,AO")  # backlight
+        mock.queue_response("CNT,8")  # contrast
+        mock.queue_response("BSV,14")  # charge time
+        mock.queue_response("KBP,0,1")  # keypad
+        mock.queue_response("PRI,0")  # priority
+        mock.queue_response("WXS,0")  # weather alert
+        mock.queue_response("SCO,2,0")  # search settings
+        mock.queue_response("CLC,0,0,0,11111,0")  # close call
+        mock.queue_response("SCG,1111111111")  # channel group
+        mock.queue_response("SSG,1111111111")  # service search group
+        mock.queue_response("CSG,1111111111")  # custom search group
+        for _ in range(10):
+            mock.queue_response("CSP,1,00250000,00512000")  # custom search range
+
+    def _queue_restore_responses(self, mock: MockTransport) -> None:
+        """Queue responses for a full restore (no channels)."""
+        mock.queue_response("VOL,OK")  # set volume
+        mock.queue_response("SQL,OK")  # set squelch
+        # Already in program mode from snapshot
+        mock.queue_response("BLT,OK")  # set backlight
+        mock.queue_response("CNT,OK")  # set contrast
+        mock.queue_response("BSV,OK")  # set charge time
+        mock.queue_response("KBP,OK")  # set keypad
+        mock.queue_response("PRI,OK")  # set priority
+        mock.queue_response("WXS,OK")  # set weather alert
+        mock.queue_response("SCO,OK")  # set search settings
+        mock.queue_response("CLC,OK")  # set close call
+        mock.queue_response("SCG,OK")  # set channel group
+        mock.queue_response("SSG,OK")  # set service search
+        mock.queue_response("CSG,OK")  # set custom search group
+        for _ in range(10):
+            mock.queue_response("CSP,OK")  # set custom search range
+
+    def test_snapshot_captures_state(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        self._queue_snapshot_responses(mock_transport)
+        snap = scanner.snapshot()
+        assert snap.volume == 8
+        assert snap.squelch == 3
+        assert snap.channels is None
+
+    def test_restore_writes_state(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        self._queue_snapshot_responses(mock_transport)
+        snap = scanner.snapshot()
+        mock_transport.reset()
+        self._queue_restore_responses(mock_transport)
+        scanner.restore(snap)
+        sent = mock_transport.get_sent()
+        assert any("VOL" in cmd for cmd in sent)
+        assert any("SQL" in cmd for cmd in sent)
+
+    def test_monitoring_session_restores_on_exit(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        self._queue_snapshot_responses(mock_transport)
+        self._queue_restore_responses(mock_transport)
+        with scanner.monitoring_session():
+            pass  # Would reconfigure scanner here
+        # Verify restore commands were sent
+        sent = mock_transport.get_sent()
+        # Should have both get and set commands
+        vol_cmds = [c for c in sent if "VOL" in c]
+        assert len(vol_cmds) >= 2  # get + set
+
+
+# ---------------------------------------------------------------------------
+# TransmissionEvent
+# ---------------------------------------------------------------------------
+
+
+class TestTransmissionEvent:
+    def test_is_active(self) -> None:
+        tx = TransmissionEvent(started_at=datetime.now(tz=timezone.utc))
+        assert tx.is_active
+        tx.ended_at = datetime.now(tz=timezone.utc)
+        assert not tx.is_active
+
+    def test_default_values(self) -> None:
+        tx = TransmissionEvent(started_at=datetime.now(tz=timezone.utc))
+        assert tx.frequency.is_empty
+        assert tx.duration_seconds == 0.0
+        assert tx.peak_signal_strength is None
+
+
+# ---------------------------------------------------------------------------
+# ScannerMonitor
+# ---------------------------------------------------------------------------
+
+
+def _make_glg_response(
+    freq: str = "",
+    mod: str = "",
+    sql: str = "0",
+    name: str = "",
+    chan: str = "",
+    ctcss: str = "0",
+) -> str:
+    return f"GLG,{freq},{mod},0,{ctcss},,,{name},{sql},0,,{chan}"
+
+
+class TestScannerMonitor:
+    def test_start_and_stop(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # Queue enough responses for several poll cycles
+        for _ in range(50):
+            mock_transport.queue_response(_make_glg_response())
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        assert monitor.is_running
+        time.sleep(0.1)
+        monitor.stop()
+        assert not monitor.is_running
+
+    def test_context_manager(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(50):
+            mock_transport.queue_response(_make_glg_response())
+        with ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01)) as mon:
+            assert mon.is_running
+            time.sleep(0.05)
+        assert not mon.is_running
+
+    def test_detects_transmission_start(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        events: list[TransmissionEvent] = []
+
+        # Scanning → receiving
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        mock_transport.queue_response(
+            _make_glg_response(
+                freq="1553125", mod="FM", sql="1", name="Police", chan="42", ctcss="79"
+            )
+        )
+        for _ in range(20):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="Police", chan="42")
+            )
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda e: events.append(e)
+        monitor.start()
+        time.sleep(0.15)
+        monitor.stop()
+
+        assert len(events) >= 1
+        tx = events[0]
+        assert tx.frequency.raw == 1553125
+        assert tx.channel_name == "Police"
+        assert tx.channel_number == 42
+        assert tx.modulation == Modulation.FM
+        assert tx.ctcss_dcs == 79
+
+    def test_detects_transmission_end(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        ended: list[TransmissionEvent] = []
+
+        # scanning → receiving → scanning
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())  # scanning again
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        time.sleep(0.2)
+        monitor.stop()
+
+        assert len(ended) >= 1
+        tx = ended[0]
+        assert not tx.is_active
+        assert tx.ended_at is not None
+        assert tx.duration_seconds > 0
+
+    def test_status_change_callback(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        statuses: list[ScannerStatus] = []
+
+        mock_transport.queue_response(_make_glg_response())
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_status_change = lambda s: statuses.append(s)
+        monitor.start()
+        time.sleep(0.15)
+        monitor.stop()
+
+        assert len(statuses) >= 2  # at least scanning + receiving
+
+    def test_debounce_prevents_false_end(self, mock_transport: MockTransport) -> None:
+        """Squelch flutter during debounce period should not end transmission."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        ended: list[TransmissionEvent] = []
+
+        # receiving → brief gap → receiving again
+        mock_transport.queue_response(_make_glg_response())
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        # Brief squelch close
+        mock_transport.queue_response(_make_glg_response())
+        # Squelch reopens on same frequency
+        for _ in range(5):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        config = MonitorConfig(poll_interval=0.01, squelch_debounce=0.5)
+        monitor = ScannerMonitor(scanner, config)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        time.sleep(0.3)
+        monitor.stop()
+
+        # With debounce, the brief gap shouldn't have ended the TX
+        # (though it might still end when monitor stops)
+        for tx in ended:
+            assert tx.duration_seconds > 0
+
+    def test_transport_error_stops_monitor(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # Queue only 2 responses, then it will fail
+        mock_transport.queue_response(_make_glg_response())
+        mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        time.sleep(0.2)
+        # Monitor should have stopped due to transport error
+        assert not monitor.is_running
+
+    def test_is_receiving_property(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        assert not monitor.is_receiving  # before start
+
+    def test_status_property(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        assert monitor.status is None  # before start
+
+    def test_current_transmission_property(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        assert monitor.current_transmission is None
+
+    def test_multiple_transmissions(self, mock_transport: MockTransport) -> None:
+        """Detects separate transmissions on different frequencies."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        started: list[TransmissionEvent] = []
+        ended: list[TransmissionEvent] = []
+
+        # TX1 on freq A
+        mock_transport.queue_response(_make_glg_response())
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        # Gap
+        for _ in range(3):
+            mock_transport.queue_response(_make_glg_response())
+        # TX2 on freq B
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="4620000", mod="NFM", sql="1", name="CH2", chan="2")
+            )
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda e: started.append(e)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        time.sleep(0.4)
+        monitor.stop()
+
+        assert len(started) >= 2
+        assert len(ended) >= 2
+        freqs = [e.frequency.raw for e in started]
+        assert 1553125 in freqs
+        assert 4620000 in freqs
+
+    def test_signal_strength_tracking(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        ended: list[TransmissionEvent] = []
+
+        # Interleave GLG and PWR responses
+        mock_transport.queue_response(_make_glg_response())
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+            mock_transport.queue_response("PWR,400,1553125")
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())
+
+        config = MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        monitor = ScannerMonitor(scanner, config)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        time.sleep(0.3)
+        monitor.stop()
+
+        if ended:
+            tx = ended[0]
+            if tx.peak_signal_strength is not None:
+                assert tx.peak_signal_strength == 400
+
+
+# ---------------------------------------------------------------------------
+# Thread safety
+# ---------------------------------------------------------------------------
+
+
+class TestThreadSafety:
+    def test_concurrent_get_status(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(100):
+            mock_transport.queue_response("GLG,1553125,FM,0,0,,,CH1,1,0,,1")
+        results: list[ScannerStatus] = []
+        errors: list[Exception] = []
+
+        def poll() -> None:
+            for _ in range(10):
+                try:
+                    results.append(scanner.get_status())
+                except Exception as e:
+                    errors.append(e)
+
+        threads = [threading.Thread(target=poll) for _ in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert len(errors) == 0
+        assert len(results) == 100

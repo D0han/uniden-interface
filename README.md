@@ -2,7 +2,8 @@
 
 Python library for Uniden BC125AT / UBC125XLT / UBC126AT scanner serial communication.
 
-Implements the complete BC125AT protocol specification (24 commands).
+Implements the complete BC125AT protocol specification (24 commands) plus real-time
+scanner monitoring via the undocumented GLG command.
 
 ## Supported Models
 
@@ -44,6 +45,123 @@ with Scanner.connect("/dev/ttyACM0") as s:
     json_text = s.export_channels_json(channels)
 ```
 
+## Real-Time Monitoring
+
+The library supports real-time scanner monitoring via the undocumented GLG command
+(confirmed working on UBC125XLT). This lets you detect transmissions, read the
+current frequency, and get channel info — all without interrupting scanning.
+
+### One-off status check
+
+```python
+from uniden_scanner import Scanner
+
+with Scanner.auto_connect("/dev/ttyACM0") as s:
+    status = s.get_status()
+    if status.is_receiving:
+        print(f"Receiving on {status.frequency} MHz")
+        print(f"Channel: {status.channel_number} ({status.channel_name})")
+        print(f"Modulation: {status.modulation}")
+    else:
+        print("Scanning...")
+```
+
+### Continuous monitoring with callbacks
+
+```python
+from uniden_scanner import Scanner, ScannerMonitor, MonitorConfig
+
+scanner = Scanner.auto_connect("/dev/ttyACM0")
+
+def on_start(event):
+    print(f"TX started: {event.frequency} MHz CH{event.channel_number}")
+
+def on_end(event):
+    print(f"TX ended after {event.duration_seconds:.1f}s")
+
+config = MonitorConfig(poll_interval=0.1)
+with ScannerMonitor(scanner, config) as monitor:
+    monitor.on_transmission_start = on_start
+    monitor.on_transmission_end = on_end
+    # Main thread does other work while monitor polls in background
+    import time; time.sleep(60)
+```
+
+### ScannerStatus fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `frequency` | `Frequency` | Current RX frequency (empty if scanning) |
+| `modulation` | `Modulation` | AM / FM / NFM |
+| `attenuation` | `bool` | RF attenuation on/off |
+| `ctcss_dcs` | `int` | CTCSS/DCS wire code (0-231) |
+| `channel_name` | `str` | Channel display name |
+| `squelch_open` | `bool` | True = receiving a transmission |
+| `muted` | `bool` | True = audio muted |
+| `channel_number` | `int` | Channel index |
+| `signal_strength` | `int \| None` | RSSI 0-1023 from PWR (if available) |
+| `is_receiving` | `bool` | Squelch open and frequency present |
+| `is_scanning` | `bool` | No active reception |
+
+### TransmissionEvent fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `started_at` | `datetime` | UTC timestamp of transmission start |
+| `ended_at` | `datetime \| None` | UTC timestamp of end (None while active) |
+| `duration_seconds` | `float` | Total transmission duration |
+| `frequency` | `Frequency` | Frequency of the transmission |
+| `modulation` | `Modulation` | Modulation type |
+| `ctcss_dcs` | `int` | CTCSS/DCS code |
+| `channel_name` | `str` | Channel name |
+| `channel_number` | `int` | Channel index |
+| `peak_signal_strength` | `int \| None` | Peak RSSI during transmission |
+| `mean_signal_strength` | `float \| None` | Mean RSSI during transmission |
+
+### Connection resilience
+
+```python
+scanner = Scanner.auto_connect("/dev/ttyACM0")
+
+# Health check
+if not scanner.ping():
+    scanner.reconnect()
+
+# Connection-lost callback
+scanner.on_connection_lost = lambda err: print(f"Lost connection: {err}")
+```
+
+### Snapshot and restore
+
+```python
+# Save/restore scanner config around a monitoring session
+with scanner.monitoring_session():
+    scanner.set_close_call(aggressive_settings)
+    scanner.set_squelch(2)
+    # ... monitor ...
+# Original settings restored automatically
+```
+
+### Channel lookup utilities
+
+```python
+from uniden_scanner import find_channels_by_frequency, build_frequency_index
+
+channels = scanner.download_all_channels()
+
+# O(1) lookup by frequency
+index = build_frequency_index(channels)
+ch = index.get(status.frequency.raw)
+```
+
+### Raw protocol access
+
+```python
+# Try undocumented commands
+fields = scanner.execute_raw("GLG")
+response = scanner.send_raw("STS\r")
+```
+
 ## API Reference
 
 ### Scanner
@@ -57,6 +175,14 @@ with Scanner.connect("/dev/ttyACM0") as s:
 | `get_model()` / `get_version()` | Scanner info |
 | `get_volume()` / `set_volume(0-15)` | Volume control |
 | `get_squelch()` / `set_squelch(0-15)` | Squelch control |
+| `get_status()` | Real-time scanner status via GLG (undocumented) |
+| `get_signal_strength()` | RSSI + frequency via PWR (undocumented, may not be supported) |
+| `ping()` | Health check — returns True if scanner responds |
+| `reconnect()` | Close and reopen connection |
+| `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |
+| `monitoring_session()` | Context manager: snapshot on enter, restore on exit |
+| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields |
+| `send_raw(data)` | Write raw bytes, return raw response |
 | `get_channel(index)` / `set_channel(ch)` | Channel read/write |
 | `delete_channel(index)` | Delete a channel |
 | `get_backlight()` / `set_backlight(mode)` | Backlight mode |
@@ -81,6 +207,20 @@ with Scanner.connect("/dev/ttyACM0") as s:
 | `import_channels_csv(text)` | Import from CSV |
 | `import_channels_json(text)` | Import from JSON |
 | `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
+
+### ScannerMonitor
+
+| Method/Property | Description |
+|----------------|-------------|
+| `ScannerMonitor(scanner, config)` | Create monitor with optional config |
+| `start()` / `stop()` | Start/stop background polling thread |
+| `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
+| `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
+| `on_status_change` | Callback: `(ScannerStatus) -> None` |
+| `status` | Last polled `ScannerStatus` |
+| `is_running` | True if polling thread is active |
+| `is_receiving` | True if scanner is receiving |
+| `current_transmission` | In-progress `TransmissionEvent` or None |
 
 ### Program Mode
 

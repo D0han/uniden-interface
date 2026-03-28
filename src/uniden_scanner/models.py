@@ -297,3 +297,128 @@ def channel_from_dict(d: dict[str, Any]) -> Channel:
         lockout=d.get("lockout", False),
         priority=d.get("priority", False),
     )
+
+
+# --- Scanner real-time status (GLG command) ---
+
+
+@dataclass(frozen=True)
+class ScannerStatus:
+    """Real-time scanner reception state from the undocumented GLG command.
+
+    When the scanner is actively scanning (no reception), ``frequency`` will be
+    empty and ``squelch_open`` will be False.  When the scanner is stopped on a
+    transmission, all fields are populated.
+    """
+
+    frequency: Frequency = field(default_factory=Frequency)
+    modulation: Modulation = Modulation.AUTO
+    attenuation: bool = False
+    ctcss_dcs: int = 0
+    channel_name: str = ""
+    squelch_open: bool = False
+    muted: bool = False
+    channel_number: int = 0
+    signal_strength: int | None = None
+
+    @property
+    def is_receiving(self) -> bool:
+        """True when the scanner is stopped on a transmission."""
+        return self.squelch_open and not self.frequency.is_empty
+
+    @property
+    def is_scanning(self) -> bool:
+        """True when the scanner is actively scanning (no reception)."""
+        return self.frequency.is_empty
+
+    @classmethod
+    def from_glg_fields(cls, fields: list[str]) -> ScannerStatus:
+        """Parse GLG response fields into a ScannerStatus.
+
+        Expected field layout (after command prefix is stripped):
+        [0] frequency  [1] modulation  [2] attenuation  [3] ctcss/dcs
+        [4] (empty)    [5] (empty)     [6] channel name  [7] squelch
+        [8] mute       [9] (empty)    [10] channel number
+
+        All fields may be empty when the scanner is actively scanning.
+        """
+        # All-empty means scanning
+        if not fields or all(f == "" for f in fields):
+            return cls()
+
+        def _field(idx: int) -> str:
+            return fields[idx] if idx < len(fields) else ""
+
+        freq_str = _field(0)
+        freq = Frequency() if not freq_str else Frequency(raw=int(freq_str))
+
+        mod_str = _field(1)
+        try:
+            mod = Modulation(mod_str) if mod_str else Modulation.AUTO
+        except ValueError:
+            mod = Modulation.AUTO
+
+        att_str = _field(2)
+        ctcss_str = _field(3)
+        name = _field(6)
+        sql_str = _field(7)
+        mut_str = _field(8)
+        chan_str = _field(10)
+
+        return cls(
+            frequency=freq,
+            modulation=mod,
+            attenuation=att_str == "1",
+            ctcss_dcs=int(ctcss_str) if ctcss_str else 0,
+            channel_name=name,
+            squelch_open=sql_str == "1",
+            muted=mut_str == "1",
+            channel_number=int(chan_str) if chan_str else 0,
+        )
+
+
+# --- Scanner state snapshot ---
+
+
+@dataclass
+class ScannerSnapshot:
+    """Complete snapshot of all configurable scanner state."""
+
+    volume: int = 8
+    squelch: int = 3
+    backlight: BacklightMode = BacklightMode.ALWAYS_OFF
+    contrast: int = 8
+    charge_time: int = 14
+    keypad: KeypadSettings = field(default_factory=KeypadSettings)
+    priority: PriorityMode = PriorityMode.OFF
+    weather_alert: bool = False
+    search_settings: SearchSettings = field(default_factory=SearchSettings)
+    close_call: CloseCallSettings = field(default_factory=CloseCallSettings)
+    channel_group: ScannerGroup = field(default_factory=ScannerGroup)
+    service_search_group: ServiceSearchGroup = field(default_factory=ServiceSearchGroup)
+    custom_search_group: CustomSearchGroup = field(default_factory=CustomSearchGroup)
+    custom_search_ranges: list[CustomSearchRange] = field(default_factory=list)
+    channels: list[Channel] | None = None
+
+
+# --- Channel lookup utilities ---
+
+
+def find_channels_by_frequency(channels: list[Channel], freq: Frequency) -> list[Channel]:
+    """Return all channels matching the given frequency exactly."""
+    return [ch for ch in channels if ch.frequency.raw == freq.raw and not ch.is_empty]
+
+
+def find_channels_in_range(
+    channels: list[Channel], low: Frequency, high: Frequency
+) -> list[Channel]:
+    """Return all channels whose frequency falls within [low, high]."""
+    return [ch for ch in channels if not ch.is_empty and low.raw <= ch.frequency.raw <= high.raw]
+
+
+def build_frequency_index(channels: list[Channel]) -> dict[int, Channel]:
+    """Build a dict mapping frequency raw values to channels for O(1) lookup.
+
+    If multiple channels share a frequency, the last one wins.
+    """
+    return {ch.frequency.raw: ch for ch in channels if not ch.is_empty}

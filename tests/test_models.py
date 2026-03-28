@@ -12,11 +12,15 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     ScannerGroup,
+    ScannerSnapshot,
     SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
+    build_frequency_index,
     channel_from_dict,
     channel_to_dict,
+    find_channels_by_frequency,
+    find_channels_in_range,
 )
 
 
@@ -234,6 +238,92 @@ class TestChannelDictConversion:
         assert d["frequency_mhz"] == "0"
         restored = channel_from_dict(d)
         assert restored.is_empty
+
+
+class TestChannelLookupUtilities:
+    def _channels(self) -> list[Channel]:
+        return [
+            Channel(index=1, name="Police", frequency=Frequency.from_mhz("155.3125")),
+            Channel(index=2, name="Fire", frequency=Frequency.from_mhz("154.0000")),
+            Channel(index=3, name="EMS", frequency=Frequency.from_mhz("155.3125")),
+            Channel(index=4),  # empty
+            Channel(index=5, name="Air", frequency=Frequency.from_mhz("300.0000")),
+        ]
+
+    def test_find_by_frequency_exact_match(self) -> None:
+        channels = self._channels()
+        freq = Frequency.from_mhz("155.3125")
+        result = find_channels_by_frequency(channels, freq)
+        assert len(result) == 2
+        assert {ch.name for ch in result} == {"Police", "EMS"}
+
+    def test_find_by_frequency_no_match(self) -> None:
+        channels = self._channels()
+        freq = Frequency.from_mhz("462.5625")
+        result = find_channels_by_frequency(channels, freq)
+        assert result == []
+
+    def test_find_by_frequency_skips_empty(self) -> None:
+        channels = self._channels()
+        freq = Frequency()  # empty frequency
+        result = find_channels_by_frequency(channels, freq)
+        assert result == []
+
+    def test_find_in_range(self) -> None:
+        channels = self._channels()
+        low = Frequency.from_mhz("154.0000")
+        high = Frequency.from_mhz("156.0000")
+        result = find_channels_in_range(channels, low, high)
+        assert len(result) == 3
+        names = {ch.name for ch in result}
+        assert names == {"Police", "Fire", "EMS"}
+
+    def test_find_in_range_no_match(self) -> None:
+        channels = self._channels()
+        low = Frequency.from_mhz("400.0000")
+        high = Frequency.from_mhz("410.0000")
+        result = find_channels_in_range(channels, low, high)
+        assert result == []
+
+    def test_find_in_range_single_frequency(self) -> None:
+        channels = self._channels()
+        freq = Frequency.from_mhz("300.0000")
+        result = find_channels_in_range(channels, freq, freq)
+        assert len(result) == 1
+        assert result[0].name == "Air"
+
+    def test_build_frequency_index(self) -> None:
+        channels = self._channels()
+        index = build_frequency_index(channels)
+        assert Frequency.from_mhz("300.0000").raw in index
+        assert index[Frequency.from_mhz("300.0000").raw].name == "Air"
+        # Empty channels excluded
+        assert 0 not in index
+
+    def test_build_frequency_index_last_wins(self) -> None:
+        """When multiple channels share a frequency, last one wins."""
+        channels = self._channels()
+        index = build_frequency_index(channels)
+        # Both Police (idx=1) and EMS (idx=3) have 155.3125
+        ch = index[Frequency.from_mhz("155.3125").raw]
+        assert ch.name == "EMS"  # last one
+
+    def test_build_frequency_index_empty_list(self) -> None:
+        assert build_frequency_index([]) == {}
+
+
+class TestScannerSnapshot:
+    def test_default_values(self) -> None:
+        snap = ScannerSnapshot()
+        assert snap.volume == 8
+        assert snap.channels is None
+        assert snap.custom_search_ranges == []
+
+    def test_with_channels(self) -> None:
+        channels = [Channel(index=1, frequency=Frequency.from_mhz("155.3125"))]
+        snap = ScannerSnapshot(channels=channels)
+        assert snap.channels is not None
+        assert len(snap.channels) == 1
 
 
 class TestVersion:

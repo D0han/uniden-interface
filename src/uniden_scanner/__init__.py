@@ -5,6 +5,7 @@ from importlib.metadata import version
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
+    ConnectionLostError,
     ProgramModeError,
     TransportError,
     UnidenError,
@@ -23,10 +24,16 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    ScannerSnapshot,
+    ScannerStatus,
     SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
+    build_frequency_index,
+    find_channels_by_frequency,
+    find_channels_in_range,
 )
+from uniden_scanner.monitor import MonitorConfig, ScannerMonitor, TransmissionEvent
 from uniden_scanner.scanner import Scanner
 from uniden_scanner.transport import MockTransport, SerialTransport
 
@@ -39,6 +46,7 @@ __all__ = [
     "CloseCallSettings",
     "CommandError",
     "CommandNotAvailableError",
+    "ConnectionLostError",
     "CustomSearchGroup",
     "CustomSearchRange",
     "Delay",
@@ -46,16 +54,24 @@ __all__ = [
     "KeypadSettings",
     "MockTransport",
     "Modulation",
+    "MonitorConfig",
     "PriorityMode",
     "ProgramModeError",
     "Scanner",
     "ScannerGroup",
+    "ScannerMonitor",
+    "ScannerSnapshot",
+    "ScannerStatus",
     "SearchDirection",
     "SearchSettings",
     "SerialTransport",
     "ServiceSearchGroup",
+    "TransmissionEvent",
     "TransportError",
     "UnidenError",
     "ValidationError",
     "__version__",
+    "build_frequency_index",
+    "find_channels_by_frequency",
+    "find_channels_in_range",
 ]

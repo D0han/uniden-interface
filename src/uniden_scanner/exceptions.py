@@ -23,3 +23,7 @@ class ValidationError(UnidenError):
 
 class TransportError(UnidenError):
     """Error in the communication transport layer."""
+
+
+class ConnectionLostError(TransportError):
+    """Connection to the scanner was lost (e.g. USB disconnect)."""
