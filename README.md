@@ -173,9 +173,10 @@ The following undocumented commands have been tested on a real UBC125XLT
 | **GLG** | Working | `GLG,<freq>,<mod>,<att>,<ctcss>,,,<name>,<sql>,<mute>,,<chan>` | Real-time scanner status. Returns empty fields while scanning, populated fields when stopped on a frequency. Frequency uses the same 8-digit raw format as CIN. ~75 ms round-trip over TCP. |
 | **PWR** | Working | `PWR,<rssi>,<freq>` | Signal strength (0-1023 uncalibrated A/D) and current frequency. Returns data even when squelch is closed. |
 | **WIN** | **DANGEROUS** | `WIN,<level>,<freq>` (continuous stream) | Starts a **permanent continuous stream** of signal level + frequency data. Once sent, the scanner ignores all other commands until power-cycled or the serial connection is physically reset. Signal level ranges ~86-89 (noise floor) to 96-100+ (active signal). **Do not use** — it will lock up the serial port. |
-| **STS** | Responds | Binary (134 bytes, mixed ASCII/non-ASCII) | Returns display content: channel name, frequency in human format, status flags, and non-ASCII bytes (likely display icons). Cannot be parsed by the text-based protocol handler. The tail contains comma-separated status flags (e.g. `0,1,0,0,,,0,,0`). Use raw socket access for experimentation. |
-| **POF** | Responds | `POF,OK` | Likely a **power-off** command. Not tested beyond confirming it returns OK — use with extreme caution. |
-| **RST** | Responds | Empty | Returns empty response. May have side effects (reset?). |
+| **STS** | Working | Binary (134 bytes) | LCD display dump: 6 rows × 16 chars of display content including channel name, frequency, icons (non-ASCII), and status flags. See detailed analysis below. |
+| **BAV** | Working | `BAV,<value>` | Battery voltage/level indicator (e.g. `BAV,13`). Safe to poll. |
+| **POF** | **DANGEROUS** | `POF,OK` | Likely a **power-off** command. Returns OK then scanner becomes unresponsive. |
+| **EMG** | **DANGEROUS** | Unknown | Suspected power-off or emergency mode. Scanner became unresponsive after this command was sent in a batch. |
 | **MSI** | Not supported | `ERR` | Command not recognized by this scanner. |
 
 #### GLG field layout (confirmed on UBC125XLT)
@@ -222,14 +223,40 @@ Observed signal levels:
 
 #### STS command — display content dump
 
-STS returns a 134-byte response containing the scanner's current display content.
-The response mixes readable ASCII (channel name, frequency in human format like
-`446.0062`, channel identifier like `CH001`) with non-ASCII bytes that likely
-represent display icons (signal bars, battery, lock, etc.). The tail section
-contains comma-separated status flags.
+STS returns a 134-byte response containing the scanner's current LCD display content.
+The response is structured as 6 display rows of 16 characters each (matching the
+UBC125XLT's dot-matrix LCD), separated by paired comma delimiters, plus trailing
+status flags.
+
+```
+STS,<mode>,<row1>,,<row2>,,<row3>,,<row4>,,<row5>,,<row6>,,<flags...>\r
+```
+
+| Field | Content | Example |
+|-------|---------|---------|
+| `[0]` | Echo | `STS` |
+| `[1]` | Mode/state flags (6 chars) | `011000` |
+| `[2]` | Row 1: top icon bar (16 bytes, non-ASCII) | Signal/mode icons |
+| `[4]` | Row 2: channel name (16 chars, padded) | `PMR01 Simplex   ` |
+| `[6]` | Row 3: channel + frequency (16 chars) | `CH001  446.0062 ` |
+| `[8]` | Row 4: bottom icon bar (16 bytes, mixed) | CTCSS/delay/lockout icons |
+| `[10]` | Row 5: additional icons (16 bytes) | Mostly spaces + 2 icon bytes |
+| `[12]` | Row 6: icons + group number (16 bytes) | Icon bytes + `1` + spaces |
+| `[14-22]` | Status flags | `0,1,0,0,,,0,,0` |
+
+The status flags at the end correspond to GLG fields: `[14]`=squelch (0=closed,
+1=open), `[15]`=mute (0=off, 1=muted). Non-ASCII bytes (0x80-0xFF) in the display
+rows represent custom LCD characters for icons like signal bars, battery level, lock,
+and mode indicators.
 
 Because STS contains non-ASCII bytes, it cannot be used with `execute_raw()` (which
 uses ASCII decoding). Access it via a raw socket connection instead.
+
+#### BAV command — battery voltage
+
+BAV returns a single integer value representing battery level (e.g. `BAV,13`).
+The exact scale/units are unknown but the value appears stable across readings.
+Safe to poll.
 
 ## API Reference
 
@@ -246,6 +273,7 @@ uses ASCII decoding). Access it via a raw socket connection instead.
 | `get_squelch()` / `set_squelch(0-15)` | Squelch control |
 | `get_status()` | Real-time scanner status via GLG (undocumented) |
 | `get_signal_strength()` | RSSI + frequency via PWR (undocumented, may not be supported) |
+| `get_battery_level()` | Battery level via BAV (undocumented) |
 | `ping()` | Health check — returns True if scanner responds |
 | `reconnect()` | Close and reopen connection |
 | `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |

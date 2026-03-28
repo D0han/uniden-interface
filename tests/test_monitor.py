@@ -157,6 +157,18 @@ class TestGetStatus:
         assert rssi == 512
         assert freq.raw == 1553125
 
+    def test_get_battery_level(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        mock_transport.queue_response("BAV,13")
+        result = scanner.get_battery_level()
+        assert result == 13
+
+    def test_get_battery_level_not_supported(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("ERR")
+        result = scanner.get_battery_level()
+        assert result is None
+
     def test_get_signal_strength_not_supported(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:

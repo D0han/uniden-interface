@@ -202,6 +202,24 @@ class Scanner:
         fields = self._execute("GLG")
         return ScannerStatus.from_glg_fields(fields)
 
+    def get_battery_level(self) -> int | None:
+        """BAV — Get battery voltage/level indicator (undocumented).
+
+        Returns an integer value representing battery level (e.g. 13),
+        or ``None`` if the command is not supported.  The exact scale
+        is undocumented.
+        """
+        try:
+            fields = self._execute("BAV")
+        except (CommandError, CommandNotAvailableError):
+            return None
+        if not fields or not fields[0]:
+            return None
+        try:
+            return int(fields[0])
+        except ValueError:
+            return None
+
     def get_signal_strength(self) -> tuple[int, Frequency] | None:
         """PWR — Get signal strength and frequency (undocumented).
 
