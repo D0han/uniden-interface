@@ -48,8 +48,9 @@ with Scanner.connect("/dev/ttyACM0") as s:
 ## Real-Time Monitoring
 
 The library supports real-time scanner monitoring via the undocumented GLG command
-(confirmed working on UBC125XLT). This lets you detect transmissions, read the
-current frequency, and get channel info — all without interrupting scanning.
+(confirmed working on UBC125XLT firmware v1.00.06). This lets you detect
+transmissions, read the current frequency, and get channel info — all without
+interrupting scanning.
 
 ### One-off status check
 
@@ -161,6 +162,74 @@ ch = index.get(status.frequency.raw)
 fields = scanner.execute_raw("GLG")
 response = scanner.send_raw("STS\r")
 ```
+
+### Undocumented commands — hardware test results
+
+The following undocumented commands have been tested on a real UBC125XLT
+(firmware v1.00.06) connected via TCP socket:
+
+| Command | Status | Response | Notes |
+|---------|--------|----------|-------|
+| **GLG** | Working | `GLG,<freq>,<mod>,<att>,<ctcss>,,,<name>,<sql>,<mute>,,<chan>` | Real-time scanner status. Returns empty fields while scanning, populated fields when stopped on a frequency. Frequency uses the same 8-digit raw format as CIN. ~75 ms round-trip over TCP. |
+| **PWR** | Working | `PWR,<rssi>,<freq>` | Signal strength (0-1023 uncalibrated A/D) and current frequency. Returns data even when squelch is closed. |
+| **WIN** | **DANGEROUS** | `WIN,<level>,<freq>` (continuous stream) | Starts a **permanent continuous stream** of signal level + frequency data. Once sent, the scanner ignores all other commands until power-cycled or the serial connection is physically reset. Signal level ranges ~86-89 (noise floor) to 96-100+ (active signal). **Do not use** — it will lock up the serial port. |
+| **STS** | Responds | Binary (134 bytes, mixed ASCII/non-ASCII) | Returns display content: channel name, frequency in human format, status flags, and non-ASCII bytes (likely display icons). Cannot be parsed by the text-based protocol handler. The tail contains comma-separated status flags (e.g. `0,1,0,0,,,0,,0`). Use raw socket access for experimentation. |
+| **POF** | Responds | `POF,OK` | Likely a **power-off** command. Not tested beyond confirming it returns OK — use with extreme caution. |
+| **RST** | Responds | Empty | Returns empty response. May have side effects (reset?). |
+| **MSI** | Not supported | `ERR` | Command not recognized by this scanner. |
+
+#### GLG field layout (confirmed on UBC125XLT)
+
+```
+GLG,<FRQ>,<MOD>,<ATT>,<CTCSS_DCS>,<NAME1>,<NAME2>,<NAME3>,<SQL>,<MUT>,<TAG>,<CHAN>
+     │      │     │       │           │       │       │       │     │     │     │
+     │      │     │       │           │       │       │       │     │     │     └─ Channel number
+     │      │     │       │           │       │       │       │     │     └─ (empty on BC125AT)
+     │      │     │       │           │       │       │       │     └─ Mute: 0=off, 1=muted
+     │      │     │       │           │       │       │       └─ Squelch: 0=closed, 1=open
+     │      │     │       │           │       │       └─ Channel name
+     │      │     │       │           │       └─ (empty on BC125AT)
+     │      │     │       │           └─ (empty on BC125AT)
+     │      │     │       └─ CTCSS/DCS wire code (0-231)
+     │      │     └─ Attenuation (empty or "1")
+     │      └─ Modulation: AM, FM, NFM
+     └─ Frequency in raw format (8-digit, same as CIN: 04460062 = 446.0062 MHz)
+```
+
+When the scanner is actively scanning (no signal detected), all fields are empty:
+`GLG,,,,,,,,,,,`
+
+#### Polling performance
+
+Measured on UBC125XLT via TCP socket (`socket://`):
+
+- Single GLG round-trip: ~75 ms
+- 100 consecutive GLG calls: 0 errors
+- Recommended `poll_interval`: 0.1–0.2 seconds (allows margin above the ~75 ms floor)
+
+#### WIN command — warning
+
+The WIN command starts an **unstoppable continuous stream** of signal level readings.
+Once sent, the scanner outputs `WIN,<level>,<freq>\n` repeatedly at high speed and
+**ignores all subsequent commands**. The only recovery is to power-cycle the scanner
+or physically reset the serial connection. This command should not be used in normal
+operation. It was tested and confirmed dangerous on UBC125XLT firmware v1.00.06.
+
+Observed signal levels:
+- **86-89**: Noise floor (scanning, no signal)
+- **90-95**: Weak signal / squelch threshold area
+- **96-100+**: Active reception (stopped on a transmission)
+
+#### STS command — display content dump
+
+STS returns a 134-byte response containing the scanner's current display content.
+The response mixes readable ASCII (channel name, frequency in human format like
+`446.0062`, channel identifier like `CH001`) with non-ASCII bytes that likely
+represent display icons (signal bars, battery, lock, etc.). The tail section
+contains comma-separated status flags.
+
+Because STS contains non-ASCII bytes, it cannot be used with `execute_raw()` (which
+uses ASCII decoding). Access it via a raw socket connection instead.
 
 ## API Reference
 
