@@ -174,9 +174,10 @@ The following undocumented commands have been tested on a real UBC125XLT
 | **PWR** | Working | `PWR,<rssi>,<freq>` | Signal strength (0-1023 uncalibrated A/D) and current frequency. Returns data even when squelch is closed. |
 | **WIN** | **DANGEROUS** | `WIN,<level>,<freq>` (continuous stream) | Starts a **permanent continuous stream** of signal level + frequency data. Once sent, the scanner ignores all other commands until power-cycled or the serial connection is physically reset. Signal level ranges ~86-89 (noise floor) to 96-100+ (active signal). **Do not use** — it will lock up the serial port. |
 | **STS** | Working | Binary (134 bytes) | LCD display dump: 6 rows × 16 chars of display content including channel name, frequency, icons (non-ASCII), and status flags. See detailed analysis below. |
-| **BAV** | Working | `BAV,<value>` | Battery voltage/level indicator (e.g. `BAV,13`). Safe to poll. |
-| **POF** | **DANGEROUS** | `POF,OK` | Likely a **power-off** command. Returns OK then scanner becomes unresponsive. |
-| **EMG** | **DANGEROUS** | Unknown | Suspected power-off or emergency mode. Scanner became unresponsive after this command was sent in a batch. |
+| **BAV** | Working | `BAV,<value>` | Battery/power level indicator. Returns 13-14 on USB power (no batteries). Safe to poll. |
+| **POF** | **DANGEROUS** | `POF,OK` | **Power-off command** (confirmed). Scanner plays a shutdown beep and turns off. Requires physical power button to restart. |
+| **EMG** | Not supported | `ERR` | Returns ERR over direct USB. Earlier TCP test that caused a shutdown was likely a coincidence (POF in the same batch). |
+| **RST** | Not supported | `ERR` | Returns ERR over both USB and TCP. |
 | **MSI** | Not supported | `ERR` | Command not recognized by this scanner. |
 
 #### GLG field layout (confirmed on UBC125XLT)
@@ -252,11 +253,11 @@ and mode indicators.
 Because STS contains non-ASCII bytes, it cannot be used with `execute_raw()` (which
 uses ASCII decoding). Access it via a raw socket connection instead.
 
-#### BAV command — battery voltage
+#### BAV command — battery/power level
 
-BAV returns a single integer value representing battery level (e.g. `BAV,13`).
-The exact scale/units are unknown but the value appears stable across readings.
-Safe to poll.
+BAV returns a single integer representing power level (e.g. `BAV,13`). On USB
+power with no batteries installed, the value fluctuates between 13-14. Safe to
+poll. May be useful for monitoring battery state in portable setups.
 
 ## API Reference
 
