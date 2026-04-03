@@ -279,8 +279,8 @@ poll. May be useful for monitoring battery state in portable setups.
 | `reconnect()` | Close and reopen connection |
 | `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |
 | `monitoring_session()` | Context manager: snapshot on enter, restore on exit |
-| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields |
-| `send_raw(data)` | Write raw bytes, return raw response |
+| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields (raises `ValidationError` if command/params contain `\r`, `\n`, or `,`) |
+| `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response |
 | `get_channel(index)` / `set_channel(ch)` | Channel read/write |
 | `delete_channel(index)` | Delete a channel |
 | `get_backlight()` / `set_backlight(mode)` | Backlight mode |

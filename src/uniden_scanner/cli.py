@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import decimal
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -93,7 +94,7 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
     except UnidenError as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, decimal.InvalidOperation) as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
 
@@ -266,7 +267,7 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
         if is_stdout:
             click.echo(text, nl=False)
         else:
-            with open(output, "w") as f:
+            with open(output, "w", encoding="utf-8") as f:
                 f.write(text)
             click.echo(f"Saved {len(channels)} channels to {output}")
 
@@ -282,7 +283,7 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
     elif not os.path.exists(input_file):
         raise click.BadParameter(f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'")
     else:
-        with open(input_file) as f:
+        with open(input_file, encoding="utf-8") as f:
             text = f.read()
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if fmt == "csv":
@@ -541,9 +542,8 @@ def custom_search(
             r = s.get_custom_search_range(index)
             click.echo(f"Range {index}: {r.lower} - {r.upper} MHz")
         else:
+            assert high_mhz is not None  # enforced by the XOR guard above
             lower = Frequency.from_mhz(low_mhz)
-            if high_mhz is None:
-                raise click.UsageError("Provide both LOW_MHZ and HIGH_MHZ, or neither.")
             upper = Frequency.from_mhz(high_mhz)
             s.set_custom_search_range(CustomSearchRange(index=index, lower=lower, upper=upper))
             click.echo(f"Range {index} set to {low_mhz} - {high_mhz} MHz")

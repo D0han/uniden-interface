@@ -6,6 +6,7 @@ import contextlib
 import csv
 import io
 import json
+import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -18,6 +19,7 @@ from uniden_scanner.exceptions import (
     CommandNotAvailableError,
     ProgramModeError,
     TransportError,
+    ValidationError,
 )
 from uniden_scanner.models import (
     BacklightMode,
@@ -249,7 +251,7 @@ class Scanner:
         try:
             self._execute("MDL")
             return True
-        except Exception:
+        except (TransportError, CommandError, CommandNotAvailableError):
             return False
 
     def reconnect(self) -> None:
@@ -266,13 +268,23 @@ class Scanner:
 
     # --- Raw protocol access ---
 
+    _RAW_FORBIDDEN = re.compile(r"[\r\n]")
+
     def execute_raw(self, command: str, params: list[str] | None = None) -> list[str]:
         """Send an arbitrary command and return raw parsed response fields.
 
         Thread-safe but performs no validation or program-mode management.
         Useful for experimenting with undocumented commands.
         """
+        if self._RAW_FORBIDDEN.search(command):
+            raise ValidationError(f"Command contains illegal characters: {command!r}")
+        if params:
+            for p in params:
+                if self._RAW_FORBIDDEN.search(p) or "," in p:
+                    raise ValidationError(f"Param contains illegal characters: {p!r}")
         return self._execute(command, params)
+
+    _SEND_RAW_MAX_LEN = 256
 
     def send_raw(self, data: str) -> str:
         """Write arbitrary bytes and read a raw response line.
@@ -281,8 +293,16 @@ class Scanner:
         for framing (add ``\\r`` if needed).  Returns the raw response
         string (stripped of the trailing ``\\r``).
         """
+        if len(data) > self._SEND_RAW_MAX_LEN:
+            raise ValidationError(
+                f"send_raw payload too long: {len(data)} > {self._SEND_RAW_MAX_LEN}"
+            )
+        try:
+            encoded = data.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise ValidationError(f"send_raw payload contains non-ASCII characters: {exc}") from exc
         with self._lock:
-            self._transport.write(data.encode("ascii"))
+            self._transport.write(encoded)
             raw = self._transport.read_until(b"\r")
             return raw.decode("ascii").strip()
 
@@ -457,11 +477,13 @@ class Scanner:
         self._ensure_program_mode()
         self._execute("SCO", settings.to_wire_params())
 
+    _MAX_LOCKOUT_FREQS = 10
+
     def get_global_lockout_frequencies(self) -> list[Frequency]:
         """GLF — Get all global lockout frequencies (iterative)."""
         self._ensure_program_mode()
         frequencies: list[Frequency] = []
-        while True:
+        for _ in range(self._MAX_LOCKOUT_FREQS + 1):
             fields = self._execute("GLF")
             if not fields or fields[0] in ("", "00000000", "-1"):
                 break
@@ -646,8 +668,6 @@ class Scanner:
             return Frequency()
 
         raw_int = int(raw)
-        if raw_int == 0:
-            return Frequency()
 
         # If the value exceeds the max raw range, it's likely Hz — convert
         if raw_int > FREQ_MAX_RAW:
@@ -655,22 +675,31 @@ class Scanner:
 
         return Frequency(raw=raw_int)
 
+    _MAX_CHANNELS = 500
+
     @staticmethod
     def import_channels_csv(csv_text: str) -> list[Channel]:
         """Import channels from CSV string."""
+        import decimal
+
         reader = csv.DictReader(io.StringIO(csv_text))
         channels: list[Channel] = []
-        for row in reader:
-            ch = Channel(
-                index=int(row["index"]),
-                name=row.get("name") or "",
-                frequency=Scanner._parse_csv_frequency(row),
-                modulation=Modulation(row.get("modulation") or "AUTO"),
-                ctcss_dcs=display_to_wire_code(row.get("ctcss_dcs") or "0"),
-                delay=Delay(int(row.get("delay") or "2")),
-                lockout=(row.get("lockout") or "").lower() in ("true", "1", "yes"),
-                priority=(row.get("priority") or "").lower() in ("true", "1", "yes"),
-            )
+        for i, row in enumerate(reader, start=1):
+            if len(channels) >= Scanner._MAX_CHANNELS:
+                break
+            try:
+                ch = Channel(
+                    index=int(row["index"]),
+                    name=row.get("name") or "",
+                    frequency=Scanner._parse_csv_frequency(row),
+                    modulation=Modulation(row.get("modulation") or "AUTO"),
+                    ctcss_dcs=display_to_wire_code(row.get("ctcss_dcs") or "0"),
+                    delay=Delay(int(row.get("delay") or "2")),
+                    lockout=(row.get("lockout") or "").lower() in ("true", "1", "yes"),
+                    priority=(row.get("priority") or "").lower() in ("true", "1", "yes"),
+                )
+            except (KeyError, ValueError, decimal.InvalidOperation) as exc:
+                raise ValidationError(f"CSV row {i}: {exc}") from exc
             channels.append(ch)
         return channels
 
@@ -684,7 +713,15 @@ class Scanner:
     def import_channels_json(json_text: str) -> list[Channel]:
         """Import channels from JSON string."""
         data: list[dict[str, Any]] = json.loads(json_text)
-        return [channel_from_dict(d) for d in data]
+        if len(data) > Scanner._MAX_CHANNELS:
+            data = data[: Scanner._MAX_CHANNELS]
+        channels: list[Channel] = []
+        for i, d in enumerate(data, start=1):
+            try:
+                channels.append(channel_from_dict(d))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValidationError(f"JSON entry {i}: {exc}") from exc
+        return channels
 
     @staticmethod
     def import_channels_chirp_csv(csv_text: str) -> list[Channel]:

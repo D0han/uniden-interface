@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import re
+
 from uniden_scanner.exceptions import ValidationError
+
+_INVALID_WIRE_CHARS = re.compile(r"[\r\n,]")
 
 FREQ_MIN_RAW = 250000  # 25.0000 MHz
 FREQ_MAX_RAW = 5120000  # 512.0000 MHz
@@ -37,6 +41,8 @@ def validate_charge_time(hours: int) -> None:
 def validate_channel_name(name: str) -> None:
     if len(name) > 16:
         raise ValidationError(f"Channel name max 16 chars, got {len(name)}")
+    if _INVALID_WIRE_CHARS.search(name):
+        raise ValidationError("Channel name must not contain commas or line endings")
 
 
 def validate_frequency_range(freq: int) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from uniden_scanner.models import Frequency, Modulation, ScannerStatus
 
 if TYPE_CHECKING:
     from uniden_scanner.scanner import Scanner
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -150,7 +153,7 @@ class ScannerMonitor:
                 # Connection lost — stop cleanly rather than crash the thread
                 break
             except Exception:
-                # Unexpected error — skip this cycle
+                _log.exception("Unexpected error in monitor poll cycle; skipping")
                 self._stop_event.wait(self._config.poll_interval)
                 continue
 
@@ -169,9 +172,13 @@ class ScannerMonitor:
             self._stop_event.wait(self._config.poll_interval)
 
         # If we exit while a transmission is active, finalize it
+        end_tx: TransmissionEvent | None = None
+        end_cb: Callable[[TransmissionEvent], None] | None = None
         with self._lock:
             if self._current_tx is not None:
-                self._finalize_transmission()
+                end_tx, end_cb = self._finalize_transmission()
+        if end_cb is not None and end_tx is not None:
+            end_cb(end_tx)
 
     def _process_status(
         self,
@@ -180,40 +187,56 @@ class ScannerMonitor:
         rssi: int | None,
     ) -> None:
         changed = prev is None or status != prev
-        if changed and self.on_status_change is not None:
-            self.on_status_change(status)
+        # Snapshot callback outside lock to avoid holding lock during call
+        status_cb = self.on_status_change if changed else None
 
         now_receiving = status.is_receiving
         was_receiving = prev is not None and prev.is_receiving
+
+        start_cb: Callable[[TransmissionEvent], None] | None = None
+        start_tx: TransmissionEvent | None = None
+        end_cb: Callable[[TransmissionEvent], None] | None = None
+        end_tx: TransmissionEvent | None = None
 
         with self._lock:
             # Transmission started
             if now_receiving and not was_receiving and self._current_tx is None:
                 self._debounce_since = None
-                self._start_transmission(status)
+                start_tx, start_cb = self._start_transmission(status)
                 if rssi is not None:
                     self._rssi_samples.append(rssi)
-                return
 
             # Transmission continues
-            if now_receiving and self._current_tx is not None:
+            elif now_receiving and self._current_tx is not None:
                 self._debounce_since = None
                 if rssi is not None:
                     self._rssi_samples.append(rssi)
-                return
 
             # Squelch just closed — start debounce
-            if not now_receiving and self._current_tx is not None:
+            elif not now_receiving and self._current_tx is not None:
                 if self._config.squelch_debounce > 0:
                     if self._debounce_since is None:
                         self._debounce_since = time.monotonic()
                     elif time.monotonic() - self._debounce_since >= self._config.squelch_debounce:
-                        self._finalize_transmission()
+                        end_tx, end_cb = self._finalize_transmission()
                 else:
-                    self._finalize_transmission()
+                    end_tx, end_cb = self._finalize_transmission()
 
-    def _start_transmission(self, status: ScannerStatus) -> None:
-        """Begin tracking a new transmission (called under lock)."""
+        # Fire callbacks after releasing the lock to prevent deadlocks
+        if status_cb is not None:
+            status_cb(status)
+        if start_cb is not None and start_tx is not None:
+            start_cb(start_tx)
+        if end_cb is not None and end_tx is not None:
+            end_cb(end_tx)
+
+    def _start_transmission(
+        self, status: ScannerStatus
+    ) -> tuple[TransmissionEvent, Callable[[TransmissionEvent], None] | None]:
+        """Begin tracking a new transmission (called under lock).
+
+        Returns the new event and the callback to fire (after releasing lock).
+        """
         self._rssi_samples = []
         tx = TransmissionEvent(
             started_at=datetime.now(tz=timezone.utc),
@@ -224,14 +247,18 @@ class ScannerMonitor:
             channel_number=status.channel_number,
         )
         self._current_tx = tx
-        if self.on_transmission_start is not None:
-            self.on_transmission_start(tx)
+        return tx, self.on_transmission_start
 
-    def _finalize_transmission(self) -> None:
-        """End the current transmission and fire callback (called under lock)."""
+    def _finalize_transmission(
+        self,
+    ) -> tuple[TransmissionEvent | None, Callable[[TransmissionEvent], None] | None]:
+        """End the current transmission (called under lock).
+
+        Returns the finalized event and callback to fire (after releasing lock).
+        """
         tx = self._current_tx
         if tx is None:
-            return
+            return None, None
         now = datetime.now(tz=timezone.utc)
         tx.ended_at = now
         tx.duration_seconds = (now - tx.started_at).total_seconds()
@@ -241,5 +268,4 @@ class ScannerMonitor:
         self._current_tx = None
         self._debounce_since = None
         self._rssi_samples = []
-        if self.on_transmission_end is not None:
-            self.on_transmission_end(tx)
+        return tx, self.on_transmission_end
