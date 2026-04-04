@@ -1,9 +1,8 @@
 # uniden-scanner
 
-Python library for Uniden BC125AT / UBC125XLT / UBC126AT scanner serial communication.
-
-Implements the complete BC125AT protocol specification (24 commands) plus real-time
-scanner monitoring via the undocumented GLG command.
+Control your Uniden BC125AT / UBC125XLT / UBC126AT scanner from the terminal — back up
+channels, tweak settings, and watch live traffic with a single command. A Python library
+is also included for building your own scanner applications on top of the same protocol.
 
 ## Supported Models
 
@@ -11,343 +10,20 @@ scanner monitoring via the undocumented GLG command.
 - **UBC125XLT** — Uniden UBC125XLT (Europe/international)
 - **UBC126AT** — Uniden UBC126AT (Australia)
 
-All three models share the same serial protocol and are fully interchangeable from this library's perspective.
+All three models share the same serial protocol and are fully interchangeable from this
+library's perspective.
 
-## Installation
+## Getting Started
+
+Install the package (Python 3.8+):
 
 ```bash
-pip install -e ".[dev]"
+pip install uniden-scanner
 ```
 
-## Quick Start
+Plug your scanner into USB, then try one of the examples below.
 
-```python
-from uniden_scanner import Scanner
-
-# Connect to scanner
-with Scanner.connect("/dev/ttyACM0") as s:
-    print(s.get_model())      # "BC125AT"
-    print(s.get_version())     # "Version 1.01.00"
-
-    # Volume and squelch (no program mode needed)
-    s.set_volume(8)
-    s.set_squelch(3)
-
-    # Channel operations (auto-enters program mode)
-    ch = s.get_channel(1)
-    print(f"{ch.name}: {ch.frequency} MHz")
-
-    # Bulk download
-    channels = s.download_all_channels()
-
-    # Export to CSV or JSON
-    csv_text = s.export_channels_csv(channels)
-    json_text = s.export_channels_json(channels)
-```
-
-## Real-Time Monitoring
-
-The library supports real-time scanner monitoring via the undocumented GLG command
-(confirmed working on UBC125XLT firmware v1.00.06). This lets you detect
-transmissions, read the current frequency, and get channel info — all without
-interrupting scanning.
-
-### One-off status check
-
-```python
-from uniden_scanner import Scanner
-
-with Scanner.auto_connect("/dev/ttyACM0") as s:
-    status = s.get_status()
-    if status.is_receiving:
-        print(f"Receiving on {status.frequency} MHz")
-        print(f"Channel: {status.channel_number} ({status.channel_name})")
-        print(f"Modulation: {status.modulation}")
-    else:
-        print("Scanning...")
-```
-
-### Continuous monitoring with callbacks
-
-```python
-from uniden_scanner import Scanner, ScannerMonitor, MonitorConfig
-
-scanner = Scanner.auto_connect("/dev/ttyACM0")
-
-def on_start(event):
-    print(f"TX started: {event.frequency} MHz CH{event.channel_number}")
-
-def on_end(event):
-    print(f"TX ended after {event.duration_seconds:.1f}s")
-
-config = MonitorConfig(poll_interval=0.1)
-with ScannerMonitor(scanner, config) as monitor:
-    monitor.on_transmission_start = on_start
-    monitor.on_transmission_end = on_end
-    # Main thread does other work while monitor polls in background
-    import time; time.sleep(60)
-```
-
-### ScannerStatus fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `frequency` | `Frequency` | Current RX frequency (empty if scanning) |
-| `modulation` | `Modulation` | AM / FM / NFM |
-| `attenuation` | `bool` | RF attenuation on/off |
-| `ctcss_dcs` | `int` | CTCSS/DCS wire code (0-231) |
-| `channel_name` | `str` | Channel display name |
-| `squelch_open` | `bool` | True = receiving a transmission |
-| `muted` | `bool` | True = audio muted |
-| `channel_number` | `int` | Channel index |
-| `signal_strength` | `int \| None` | RSSI 0-1023 from PWR (if available) |
-| `is_receiving` | `bool` | Squelch open and frequency present |
-| `is_scanning` | `bool` | No active reception |
-
-### TransmissionEvent fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `started_at` | `datetime` | UTC timestamp of transmission start |
-| `ended_at` | `datetime \| None` | UTC timestamp of end (None while active) |
-| `duration_seconds` | `float` | Total transmission duration |
-| `frequency` | `Frequency` | Frequency of the transmission |
-| `modulation` | `Modulation` | Modulation type |
-| `ctcss_dcs` | `int` | CTCSS/DCS code |
-| `channel_name` | `str` | Channel name |
-| `channel_number` | `int` | Channel index |
-| `peak_signal_strength` | `int \| None` | Peak RSSI during transmission |
-| `mean_signal_strength` | `float \| None` | Mean RSSI during transmission |
-
-### Connection resilience
-
-```python
-scanner = Scanner.auto_connect("/dev/ttyACM0")
-
-# Health check
-if not scanner.ping():
-    scanner.reconnect()
-
-# Connection-lost callback
-scanner.on_connection_lost = lambda err: print(f"Lost connection: {err}")
-```
-
-### Snapshot and restore
-
-```python
-# Save/restore scanner config around a monitoring session
-with scanner.monitoring_session():
-    scanner.set_close_call(aggressive_settings)
-    scanner.set_squelch(2)
-    # ... monitor ...
-# Original settings restored automatically
-```
-
-### Channel lookup utilities
-
-```python
-from uniden_scanner import find_channels_by_frequency, build_frequency_index
-
-channels = scanner.download_all_channels()
-
-# O(1) lookup by frequency
-index = build_frequency_index(channels)
-ch = index.get(status.frequency.raw)
-```
-
-### Raw protocol access
-
-```python
-# Try undocumented commands
-fields = scanner.execute_raw("GLG")
-response = scanner.send_raw("STS\r")
-```
-
-### Undocumented commands — hardware test results
-
-The following undocumented commands have been tested on a real UBC125XLT
-(firmware v1.00.06) connected via TCP socket:
-
-| Command | Status | Response | Notes |
-|---------|--------|----------|-------|
-| **GLG** | Working | `GLG,<freq>,<mod>,<att>,<ctcss>,,,<name>,<sql>,<mute>,,<chan>` | Real-time scanner status. Returns empty fields while scanning, populated fields when stopped on a frequency. Frequency uses the same 8-digit raw format as CIN. ~75 ms round-trip over TCP. |
-| **PWR** | Working | `PWR,<rssi>,<freq>` | Signal strength (0-1023 uncalibrated A/D) and current frequency. Returns data even when squelch is closed. |
-| **WIN** | **DANGEROUS** | `WIN,<level>,<freq>` (continuous stream) | Starts a **permanent continuous stream** of signal level + frequency data. Once sent, the scanner ignores all other commands until power-cycled or the serial connection is physically reset. Signal level ranges ~86-89 (noise floor) to 96-100+ (active signal). **Do not use** — it will lock up the serial port. |
-| **STS** | Working | Binary (134 bytes) | LCD display dump: 6 rows × 16 chars of display content including channel name, frequency, icons (non-ASCII), and status flags. See detailed analysis below. |
-| **BAV** | Working | `BAV,<value>` | Battery/power level indicator. Returns 13-14 on USB power (no batteries). Safe to poll. |
-| **POF** | **DANGEROUS** | `POF,OK` | **Power-off command** (confirmed). Scanner plays a shutdown beep and turns off. Requires physical power button to restart. |
-| **EMG** | Not supported | `ERR` | Returns ERR over direct USB. Earlier TCP test that caused a shutdown was likely a coincidence (POF in the same batch). |
-| **RST** | Not supported | `ERR` | Returns ERR over both USB and TCP. |
-| **MSI** | Not supported | `ERR` | Command not recognized by this scanner. |
-
-#### GLG field layout (confirmed on UBC125XLT)
-
-```
-GLG,<FRQ>,<MOD>,<ATT>,<CTCSS_DCS>,<NAME1>,<NAME2>,<NAME3>,<SQL>,<MUT>,<TAG>,<CHAN>
-     │      │     │       │           │       │       │       │     │     │     │
-     │      │     │       │           │       │       │       │     │     │     └─ Channel number
-     │      │     │       │           │       │       │       │     │     └─ (empty on BC125AT)
-     │      │     │       │           │       │       │       │     └─ Mute: 0=off, 1=muted
-     │      │     │       │           │       │       │       └─ Squelch: 0=closed, 1=open
-     │      │     │       │           │       │       └─ Channel name
-     │      │     │       │           │       └─ (empty on BC125AT)
-     │      │     │       │           └─ (empty on BC125AT)
-     │      │     │       └─ CTCSS/DCS wire code (0-231)
-     │      │     └─ Attenuation (empty or "1")
-     │      └─ Modulation: AM, FM, NFM
-     └─ Frequency in raw format (8-digit, same as CIN: 04460062 = 446.0062 MHz)
-```
-
-When the scanner is actively scanning (no signal detected), all fields are empty:
-`GLG,,,,,,,,,,,`
-
-#### Polling performance
-
-Measured on UBC125XLT via TCP socket (`socket://`):
-
-- Single GLG round-trip: ~75 ms
-- 100 consecutive GLG calls: 0 errors
-- Recommended `poll_interval`: 0.1–0.2 seconds (allows margin above the ~75 ms floor)
-
-#### WIN command — warning
-
-The WIN command starts an **unstoppable continuous stream** of signal level readings.
-Once sent, the scanner outputs `WIN,<level>,<freq>\n` repeatedly at high speed and
-**ignores all subsequent commands**. The only recovery is to power-cycle the scanner
-or physically reset the serial connection. This command should not be used in normal
-operation. It was tested and confirmed dangerous on UBC125XLT firmware v1.00.06.
-
-Observed signal levels:
-- **86-89**: Noise floor (scanning, no signal)
-- **90-95**: Weak signal / squelch threshold area
-- **96-100+**: Active reception (stopped on a transmission)
-
-#### STS command — display content dump
-
-STS returns a 134-byte response containing the scanner's current LCD display content.
-The response is structured as 6 display rows of 16 characters each (matching the
-UBC125XLT's dot-matrix LCD), separated by paired comma delimiters, plus trailing
-status flags.
-
-```
-STS,<mode>,<row1>,,<row2>,,<row3>,,<row4>,,<row5>,,<row6>,,<flags...>\r
-```
-
-| Field | Content | Example |
-|-------|---------|---------|
-| `[0]` | Echo | `STS` |
-| `[1]` | Mode/state flags (6 chars) | `011000` |
-| `[2]` | Row 1: top icon bar (16 bytes, non-ASCII) | Signal/mode icons |
-| `[4]` | Row 2: channel name (16 chars, padded) | `PMR01 Simplex   ` |
-| `[6]` | Row 3: channel + frequency (16 chars) | `CH001  446.0062 ` |
-| `[8]` | Row 4: bottom icon bar (16 bytes, mixed) | CTCSS/delay/lockout icons |
-| `[10]` | Row 5: additional icons (16 bytes) | Mostly spaces + 2 icon bytes |
-| `[12]` | Row 6: icons + group number (16 bytes) | Icon bytes + `1` + spaces |
-| `[14-22]` | Status flags | `0,1,0,0,,,0,,0` |
-
-The status flags at the end correspond to GLG fields: `[14]`=squelch (0=closed,
-1=open), `[15]`=mute (0=off, 1=muted). Non-ASCII bytes (0x80-0xFF) in the display
-rows represent custom LCD characters for icons like signal bars, battery level, lock,
-and mode indicators.
-
-Because STS contains non-ASCII bytes, it cannot be used with `execute_raw()` (which
-uses ASCII decoding). Access it via a raw socket connection instead.
-
-#### BAV command — battery/power level
-
-BAV returns a single integer representing power level (e.g. `BAV,13`). On USB
-power with no batteries installed, the value fluctuates between 13-14. Safe to
-poll. May be useful for monitoring battery state in portable setups.
-
-## API Reference
-
-### Scanner
-
-| Method | Description |
-|--------|-------------|
-| `Scanner.connect(port, baudrate=9600, timeout=2.0)` | Connect via serial port at a specific baud rate |
-| `Scanner.auto_connect(port, timeout=2.0)` | Auto-detect baud rate and connect |
-| `close()` | Close connection (exits program mode if active) |
-| `program_mode()` | Context manager for explicit program mode batching |
-| `get_model()` / `get_version()` | Scanner info |
-| `get_volume()` / `set_volume(0-15)` | Volume control |
-| `get_squelch()` / `set_squelch(0-15)` | Squelch control |
-| `get_status()` | Real-time scanner status via GLG (undocumented) |
-| `get_signal_strength()` | RSSI + frequency via PWR (undocumented, may not be supported) |
-| `get_battery_level()` | Battery level via BAV (undocumented) |
-| `ping()` | Health check — returns True if scanner responds |
-| `reconnect()` | Close and reopen connection |
-| `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |
-| `monitoring_session()` | Context manager: snapshot on enter, restore on exit |
-| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields (raises `ValidationError` if command/params contain `\r`, `\n`, or `,`) |
-| `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response |
-| `get_channel(index)` / `set_channel(ch)` | Channel read/write |
-| `delete_channel(index)` | Delete a channel |
-| `get_backlight()` / `set_backlight(mode)` | Backlight mode |
-| `get_charge_time()` / `set_charge_time(hrs)` | Battery charge time |
-| `get_contrast()` / `set_contrast(1-15)` | Display contrast |
-| `get_keypad()` / `set_keypad(settings)` | Keypad lock/beep |
-| `get_priority()` / `set_priority(mode)` | Priority mode |
-| `get_channel_group()` / `set_channel_group(g)` | Channel groups |
-| `get_search_settings()` / `set_search_settings(s)` | Search settings |
-| `get_close_call()` / `set_close_call(settings)` | Close Call |
-| `get_service_search_group()` / `set_service_search_group(g)` | Service search |
-| `get_custom_search_group()` / `set_custom_search_group(g)` | Custom search groups |
-| `get_custom_search_range(i)` / `set_custom_search_range(r)` | Custom search ranges |
-| `get_weather_alert()` / `set_weather_alert(bool)` | Weather alert |
-| `get_global_lockout_frequencies()` | List locked frequencies |
-| `lock_frequency(freq)` / `unlock_frequency(freq)` | Frequency lockout |
-| `clear_all_memory()` | Erase all channels |
-| `download_all_channels()` | Bulk download 500 channels |
-| `upload_channels(channels)` | Bulk upload channels |
-| `export_channels_csv(channels)` | Export to CSV string |
-| `export_channels_json(channels)` | Export to JSON string |
-| `import_channels_csv(text)` | Import from CSV |
-| `import_channels_json(text)` | Import from JSON |
-| `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
-
-### ScannerMonitor
-
-| Method/Property | Description |
-|----------------|-------------|
-| `ScannerMonitor(scanner, config)` | Create monitor with optional config |
-| `start()` / `stop()` | Start/stop background polling thread |
-| `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
-| `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
-| `on_status_change` | Callback: `(ScannerStatus) -> None` |
-| `status` | Last polled `ScannerStatus` |
-| `is_running` | True if polling thread is active |
-| `is_receiving` | True if scanner is receiving |
-| `current_transmission` | In-progress `TransmissionEvent` or None |
-
-### Program Mode
-
-Commands that modify scanner settings auto-enter program mode. For batching:
-
-```python
-with scanner.program_mode():
-    scanner.set_channel(ch1)
-    scanner.set_channel(ch2)
-    scanner.set_channel(ch3)
-# Exits program mode automatically
-```
-
-### Frequency
-
-```python
-from uniden_scanner import Frequency
-
-f = Frequency.from_mhz("155.3125")
-print(f.mhz)          # Decimal('155.3125')
-print(f.wire_format)   # '01553125'
-print(f.is_empty)      # False
-```
-
-## CLI
-
-The `uniden-scanner` command connects to your scanner over USB serial. On Linux the port is typically `/dev/ttyACM0`; on macOS `/dev/tty.usbmodem*`; on Windows `COM3` (or similar).
-
-### Finding your port
+### Find your port
 
 ```bash
 # Linux
@@ -360,28 +36,62 @@ ls /dev/tty.usbmodem*
 Get-PnpDevice -Class Ports
 ```
 
-The `--port` option also accepts pyserial URL schemes for remote and virtual connections (see [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)):
+The default port is `/dev/ttyACM0`. Pass `-p PORT` to any command if yours differs.
+
+### Example 1 — Verify the connection
+
+```bash
+uniden-scanner info
+```
+```
+Model: BC125AT
+Version: Version 1.01.00
+```
+
+### Example 2 — Back up and restore channels
+
+```bash
+# Download all 500 channels to a CSV file
+uniden-scanner download backup.csv
+
+# Edit backup.csv in a spreadsheet or text editor, then upload
+uniden-scanner upload backup.csv
+```
+
+You can also import from [CHIRP](https://chirp.danplanet.com/) (Baofeng UV-5R and others):
+
+```bash
+uniden-scanner upload uv5r.csv --format chirp
+```
+
+### Example 3 — Check what's on air
+
+```bash
+uniden-scanner status
+```
+
+Shows every current scanner setting in one organised view. Add `--extended` to also
+include all 10 custom search ranges.
+
+---
+
+## CLI Reference
+
+`uniden-scanner [--port PORT] [--baudrate RATE] COMMAND`
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `-p, --port` | `/dev/ttyACM0` | Serial port or URL (e.g. `socket://host:port`) |
+| `-b, --baudrate` | auto-detect | Baud rate (probed from 115200 down to 4800 if omitted) |
+
+The `--port` option also accepts pyserial URL schemes for remote and virtual connections
+(see [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)):
 
 ```bash
 uniden-scanner -p socket://192.168.1.10:54321 info
 ```
 
-### Global options
-
-```
-uniden-scanner [--port PORT] [--baudrate RATE] COMMAND
-```
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `-p, --port` | `/dev/ttyACM0` | Serial port or URL (e.g. `socket://host:port`) |
-| `-b, --baudrate` | auto-detect | Baud rate (auto-detected if omitted) |
-
-When `--baudrate` is omitted, the CLI probes the scanner at each supported rate (115200, 57600, 38400, 19200, 9600, 4800) from highest to lowest and uses the first rate that gets a valid response.
-
-### Commands
-
-#### `info` — Show model and firmware version
+### `info` — Show model and firmware version
 
 ```bash
 uniden-scanner info
@@ -392,7 +102,7 @@ Model: BC125AT
 Version: Version 1.01.00
 ```
 
-#### `status` — Show all scanner settings
+### `status` — Show all scanner settings
 
 Displays every device setting in a single organized view.
 
@@ -408,27 +118,21 @@ uniden-scanner status --extended
 |--------|-------------|
 | `-e, --extended` | Also show all 10 custom search ranges |
 
-#### `volume` — Get or set volume (0–15)
+### `volume` — Get or set volume (0–15)
 
 ```bash
-# Get current volume
 uniden-scanner volume
-
-# Set volume to 8
 uniden-scanner volume 8
 ```
 
-#### `squelch` — Get or set squelch (0–15)
+### `squelch` — Get or set squelch (0–15)
 
 ```bash
-# Get current squelch
 uniden-scanner squelch
-
-# Set squelch to 3
 uniden-scanner squelch 3
 ```
 
-#### `channel` — Show a channel's settings
+### `channel` — Show a channel's settings
 
 ```bash
 uniden-scanner channel 1
@@ -442,7 +146,7 @@ Channel 1: Police Dispatch
   Priority: False
 ```
 
-#### `download` — Download all 500 channels to a file
+### `download` — Download all 500 channels to a file
 
 ```bash
 # CSV (default)
@@ -454,7 +158,7 @@ uniden-scanner download channels.json --format json
 
 Progress is printed as channels are read. The file can be edited and re-uploaded.
 
-#### `upload` — Upload channels from a file
+### `upload` — Upload channels from a file
 
 ```bash
 # From CSV
@@ -475,7 +179,7 @@ uniden-scanner upload uv5r.csv --format chirp
 
 Empty channels are skipped by default. Use the file you downloaded, edit it, then upload.
 
-#### `set-channel INDEX [OPTIONS]` — Modify a channel's settings
+### `set-channel INDEX [OPTIONS]` — Modify a channel's settings
 
 Reads the channel, applies the specified changes, and writes it back. Only the options you provide are changed.
 
@@ -500,13 +204,13 @@ uniden-scanner set-channel 10 --no-lockout
 | `--lockout / --no-lockout` | Lock out channel from scanning |
 | `--priority / --no-priority` | Mark channel as priority |
 
-#### `delete-channel INDEX` — Delete a channel
+### `delete-channel INDEX` — Delete a channel
 
 ```bash
 uniden-scanner delete-channel 42
 ```
 
-#### `clear-memory` — Clear all 500 channels
+### `clear-memory` — Clear all 500 channels
 
 ```bash
 # Prompts for confirmation
@@ -516,33 +220,30 @@ uniden-scanner clear-memory
 uniden-scanner clear-memory --yes
 ```
 
-#### `backlight [MODE]` — Get or set backlight mode
+### `backlight [MODE]` — Get or set backlight mode
 
 ```bash
-# Get current mode
 uniden-scanner backlight
-
-# Set mode
 uniden-scanner backlight keypress
 ```
 
 Modes: `off`, `on`, `keypress`, `squelch`, `key-squelch`
 
-#### `contrast [LEVEL]` — Get or set display contrast (1–15)
+### `contrast [LEVEL]` — Get or set display contrast (1–15)
 
 ```bash
 uniden-scanner contrast
 uniden-scanner contrast 10
 ```
 
-#### `charge-time [HOURS]` — Get or set battery charge time (1–16)
+### `charge-time [HOURS]` — Get or set battery charge time (1–16)
 
 ```bash
 uniden-scanner charge-time
 uniden-scanner charge-time 14
 ```
 
-#### `priority [MODE]` — Get or set priority mode
+### `priority [MODE]` — Get or set priority mode
 
 ```bash
 uniden-scanner priority
@@ -551,7 +252,7 @@ uniden-scanner priority plus-on
 
 Modes: `off`, `on`, `plus-on`, `do-not-disturb`
 
-#### `weather-alert [STATE]` — Get or set weather alert priority
+### `weather-alert [STATE]` — Get or set weather alert priority
 
 ```bash
 uniden-scanner weather-alert
@@ -560,13 +261,10 @@ uniden-scanner weather-alert on
 
 States: `on`, `off`
 
-#### `keypad [OPTIONS]` — Get or set keypad lock and beep
+### `keypad [OPTIONS]` — Get or set keypad lock and beep
 
 ```bash
-# Show current settings
 uniden-scanner keypad
-
-# Enable lock, disable beep
 uniden-scanner keypad --lock --no-beep
 ```
 
@@ -575,13 +273,10 @@ uniden-scanner keypad --lock --no-beep
 | `--lock / --no-lock` | Enable or disable keypad lock |
 | `--beep / --no-beep` | Enable or disable keypad beep |
 
-#### `search-settings [OPTIONS]` — Get or set search settings
+### `search-settings [OPTIONS]` — Get or set search settings
 
 ```bash
-# Show current settings
 uniden-scanner search-settings
-
-# Set delay and direction
 uniden-scanner search-settings --delay 2 --forward
 ```
 
@@ -590,16 +285,11 @@ uniden-scanner search-settings --delay 2 --forward
 | `--delay` | `-10`, `-5`, `0`, `1`, `2`, `3`, `4`, or `5` seconds |
 | `--forward / --reverse` | Search direction |
 
-#### `close-call [OPTIONS]` — Get or set Close Call settings
+### `close-call [OPTIONS]` — Get or set Close Call settings
 
 ```bash
-# Show current settings
 uniden-scanner close-call
-
-# Set mode and enable beep
 uniden-scanner close-call --mode priority --beep
-
-# Set band enables (5 characters: 1=on, 0=off)
 uniden-scanner close-call --bands 11111
 ```
 
@@ -610,19 +300,16 @@ uniden-scanner close-call --bands 11111
 | `--light / --no-light` | Enable or disable alert light |
 | `--bands` | 5-char bitmask (e.g. `11111`) |
 
-#### `channel-groups [MASK]` — Get or set channel group bitmask
+### `channel-groups [MASK]` — Get or set channel group bitmask
 
 ```bash
-# Show current groups
 uniden-scanner channel-groups
-
-# Enable groups 1-5, disable 6-10
 uniden-scanner channel-groups 1111100000
 ```
 
 The mask is a 10-character string of `0` and `1`. At least one group must be enabled.
 
-#### `service-groups [MASK]` — Get or set service search group bitmask
+### `service-groups [MASK]` — Get or set service search group bitmask
 
 ```bash
 uniden-scanner service-groups
@@ -631,7 +318,7 @@ uniden-scanner service-groups 1111111111
 
 Same format as `channel-groups`.
 
-#### `custom-groups [MASK]` — Get or set custom search group bitmask
+### `custom-groups [MASK]` — Get or set custom search group bitmask
 
 ```bash
 uniden-scanner custom-groups
@@ -640,7 +327,7 @@ uniden-scanner custom-groups 1100000000
 
 Same format as `channel-groups`.
 
-#### `custom-search INDEX [LOW HIGH]` — Get or set custom search frequency range
+### `custom-search INDEX [LOW HIGH]` — Get or set custom search frequency range
 
 ```bash
 # Show range 1
@@ -652,18 +339,11 @@ uniden-scanner custom-search 1 144.0000 148.0000
 
 Both `LOW` and `HIGH` must be provided together (in MHz), or omitted to show the current range.
 
-#### `lockout` — Manage global frequency lockout list
-
-The `lockout` command is a subcommand group with three sub-commands:
+### `lockout` — Manage global frequency lockout list
 
 ```bash
-# List all locked-out frequencies
 uniden-scanner lockout list
-
-# Lock out a frequency
 uniden-scanner lockout add 155.0000
-
-# Remove a frequency from lockout
 uniden-scanner lockout remove 155.0000
 ```
 
@@ -705,25 +385,15 @@ uniden-scanner upload uv5r.csv --format chirp
 **Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT covers
 25–512 MHz. Any CHIRP channel outside 25–512 MHz is skipped with a warning printed to stderr.
 
-### Typical workflow: back up and edit channels
-
-```bash
-# 1. Back up all channels
-uniden-scanner --port /dev/ttyACM0 download backup.csv
-
-# 2. Edit backup.csv in a spreadsheet or text editor
-
-# 3. Upload the edited file
-uniden-scanner --port /dev/ttyACM0 upload backup.csv
-```
-
-## CSV Format
+### CSV Format
 
 ```csv
 index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority
 1,Police,155.3125,1553125,FM,0,2,False,False
 2,Fire,154.0000,1540000,NFM,76,2,False,True
 ```
+
+---
 
 ## Remote & Virtual Serial Ports
 
@@ -812,6 +482,347 @@ socat -d -d -v -x tcp-l:54321,reuseaddr /dev/ttyACM0,b9600,raw,echo=0
 ```
 
 This logs hex dumps of all traffic on the server. Remove `-d -d -v -x` for production use.
+
+---
+
+## Python Library
+
+The library exposes the full BC125AT protocol (24 commands) plus real-time monitoring via
+the undocumented GLG command. Use it to build custom scanner tools, logging systems, or
+integrations.
+
+### Quick Start
+
+```python
+from uniden_scanner import Scanner
+
+with Scanner.connect("/dev/ttyACM0") as s:
+    print(s.get_model())      # "BC125AT"
+    print(s.get_version())     # "Version 1.01.00"
+
+    # Volume and squelch (no program mode needed)
+    s.set_volume(8)
+    s.set_squelch(3)
+
+    # Channel operations (auto-enters program mode)
+    ch = s.get_channel(1)
+    print(f"{ch.name}: {ch.frequency} MHz")
+
+    # Bulk download
+    channels = s.download_all_channels()
+
+    # Export to CSV or JSON
+    csv_text = s.export_channels_csv(channels)
+    json_text = s.export_channels_json(channels)
+```
+
+### Real-Time Monitoring
+
+The library supports real-time scanner monitoring via the undocumented GLG command
+(confirmed working on UBC125XLT firmware v1.00.06). This lets you detect
+transmissions, read the current frequency, and get channel info — all without
+interrupting scanning.
+
+#### One-off status check
+
+```python
+from uniden_scanner import Scanner
+
+with Scanner.auto_connect("/dev/ttyACM0") as s:
+    status = s.get_status()
+    if status.is_receiving:
+        print(f"Receiving on {status.frequency} MHz")
+        print(f"Channel: {status.channel_number} ({status.channel_name})")
+        print(f"Modulation: {status.modulation}")
+    else:
+        print("Scanning...")
+```
+
+#### Continuous monitoring with callbacks
+
+```python
+from uniden_scanner import Scanner, ScannerMonitor, MonitorConfig
+
+scanner = Scanner.auto_connect("/dev/ttyACM0")
+
+def on_start(event):
+    print(f"TX started: {event.frequency} MHz CH{event.channel_number}")
+
+def on_end(event):
+    print(f"TX ended after {event.duration_seconds:.1f}s")
+
+config = MonitorConfig(poll_interval=0.1)
+with ScannerMonitor(scanner, config) as monitor:
+    monitor.on_transmission_start = on_start
+    monitor.on_transmission_end = on_end
+    # Main thread does other work while monitor polls in background
+    import time; time.sleep(60)
+```
+
+#### ScannerStatus fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `frequency` | `Frequency` | Current RX frequency (empty if scanning) |
+| `modulation` | `Modulation` | AM / FM / NFM |
+| `attenuation` | `bool` | RF attenuation on/off |
+| `ctcss_dcs` | `int` | CTCSS/DCS wire code (0-231) |
+| `channel_name` | `str` | Channel display name |
+| `squelch_open` | `bool` | True = receiving a transmission |
+| `muted` | `bool` | True = audio muted |
+| `channel_number` | `int` | Channel index |
+| `signal_strength` | `int \| None` | RSSI 0-1023 from PWR (if available) |
+| `is_receiving` | `bool` | Squelch open and frequency present |
+| `is_scanning` | `bool` | No active reception |
+
+#### TransmissionEvent fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `started_at` | `datetime` | UTC timestamp of transmission start |
+| `ended_at` | `datetime \| None` | UTC timestamp of end (None while active) |
+| `duration_seconds` | `float` | Total transmission duration |
+| `frequency` | `Frequency` | Frequency of the transmission |
+| `modulation` | `Modulation` | Modulation type |
+| `ctcss_dcs` | `int` | CTCSS/DCS code |
+| `channel_name` | `str` | Channel name |
+| `channel_number` | `int` | Channel index |
+| `peak_signal_strength` | `int \| None` | Peak RSSI during transmission |
+| `mean_signal_strength` | `float \| None` | Mean RSSI during transmission |
+
+#### Connection resilience
+
+```python
+scanner = Scanner.auto_connect("/dev/ttyACM0")
+
+# Health check
+if not scanner.ping():
+    scanner.reconnect()
+
+# Connection-lost callback
+scanner.on_connection_lost = lambda err: print(f"Lost connection: {err}")
+```
+
+#### Snapshot and restore
+
+```python
+# Save/restore scanner config around a monitoring session
+with scanner.monitoring_session():
+    scanner.set_close_call(aggressive_settings)
+    scanner.set_squelch(2)
+    # ... monitor ...
+# Original settings restored automatically
+```
+
+#### Channel lookup utilities
+
+```python
+from uniden_scanner import find_channels_by_frequency, find_channels_in_range, build_frequency_index
+
+channels = scanner.download_all_channels()
+
+# Exact-match lookup by frequency
+matches = find_channels_by_frequency(channels, status.frequency)
+
+# Range lookup
+low = Frequency.from_mhz("144.0")
+high = Frequency.from_mhz("148.0")
+in_band = find_channels_in_range(channels, low, high)
+
+# O(1) lookup by frequency raw value
+index = build_frequency_index(channels)
+ch = index.get(status.frequency.raw)
+```
+
+#### Raw protocol access
+
+```python
+# Try undocumented commands
+fields = scanner.execute_raw("GLG")
+response = scanner.send_raw("STS\r")
+```
+
+#### Undocumented commands — hardware test results
+
+The following undocumented commands have been tested on a real UBC125XLT
+(firmware v1.00.06) connected via TCP socket:
+
+| Command | Status | Response | Notes |
+|---------|--------|----------|-------|
+| **GLG** | Working | `GLG,<freq>,<mod>,<att>,<ctcss>,,,<name>,<sql>,<mute>,,<chan>` | Real-time scanner status. Returns empty fields while scanning, populated fields when stopped on a frequency. Frequency uses the same 8-digit raw format as CIN. ~75 ms round-trip over TCP. |
+| **PWR** | Working | `PWR,<rssi>,<freq>` | Signal strength (0-1023 uncalibrated A/D) and current frequency. Returns data even when squelch is closed. |
+| **WIN** | **DANGEROUS** | `WIN,<level>,<freq>` (continuous stream) | Starts a **permanent continuous stream** of signal level + frequency data. Once sent, the scanner ignores all other commands until power-cycled or the serial connection is physically reset. Signal level ranges ~86-89 (noise floor) to 96-100+ (active signal). **Do not use** — it will lock up the serial port. |
+| **STS** | Working | Binary (134 bytes) | LCD display dump: 6 rows × 16 chars of display content including channel name, frequency, icons (non-ASCII), and status flags. See detailed analysis below. |
+| **BAV** | Working | `BAV,<value>` | Battery/power level indicator. Returns 13-14 on USB power (no batteries). Safe to poll. |
+| **POF** | **DANGEROUS** | `POF,OK` | **Power-off command** (confirmed). Scanner plays a shutdown beep and turns off. Requires physical power button to restart. |
+| **EMG** | Not supported | `ERR` | Returns ERR over direct USB. Earlier TCP test that caused a shutdown was likely a coincidence (POF in the same batch). |
+| **RST** | Not supported | `ERR` | Returns ERR over both USB and TCP. |
+| **MSI** | Not supported | `ERR` | Command not recognized by this scanner. |
+
+##### GLG field layout (confirmed on UBC125XLT)
+
+```
+GLG,<FRQ>,<MOD>,<ATT>,<CTCSS_DCS>,<NAME1>,<NAME2>,<NAME3>,<SQL>,<MUT>,<TAG>,<CHAN>
+     │      │     │       │           │       │       │       │     │     │     │
+     │      │     │       │           │       │       │       │     │     │     └─ Channel number
+     │      │     │       │           │       │       │       │     │     └─ (empty on BC125AT)
+     │      │     │       │           │       │       │       │     └─ Mute: 0=off, 1=muted
+     │      │     │       │           │       │       │       └─ Squelch: 0=closed, 1=open
+     │      │     │       │           │       │       └─ Channel name
+     │      │     │       │           │       └─ (empty on BC125AT)
+     │      │     │       │           └─ (empty on BC125AT)
+     │      │     │       └─ CTCSS/DCS wire code (0-231)
+     │      │     └─ Attenuation (empty or "1")
+     │      └─ Modulation: AM, FM, NFM
+     └─ Frequency in raw format (8-digit, same as CIN: 04460062 = 446.0062 MHz)
+```
+
+When the scanner is actively scanning (no signal detected), all fields are empty:
+`GLG,,,,,,,,,,,`
+
+##### Polling performance
+
+Measured on UBC125XLT via TCP socket (`socket://`):
+
+- Single GLG round-trip: ~75 ms
+- 100 consecutive GLG calls: 0 errors
+- Recommended `poll_interval`: 0.1–0.2 seconds (allows margin above the ~75 ms floor)
+
+##### WIN command — warning
+
+The WIN command starts an **unstoppable continuous stream** of signal level readings.
+Once sent, the scanner outputs `WIN,<level>,<freq>\n` repeatedly at high speed and
+**ignores all subsequent commands**. The only recovery is to power-cycle the scanner
+or physically reset the serial connection. This command should not be used in normal
+operation. It was tested and confirmed dangerous on UBC125XLT firmware v1.00.06.
+
+Observed signal levels:
+- **86-89**: Noise floor (scanning, no signal)
+- **90-95**: Weak signal / squelch threshold area
+- **96-100+**: Active reception (stopped on a transmission)
+
+##### STS command — display content dump
+
+STS returns a 134-byte response containing the scanner's current LCD display content.
+The response is structured as 6 display rows of 16 characters each (matching the
+UBC125XLT's dot-matrix LCD), separated by paired comma delimiters, plus trailing
+status flags.
+
+```
+STS,<mode>,<row1>,,<row2>,,<row3>,,<row4>,,<row5>,,<row6>,,<flags...>\r
+```
+
+| Field | Content | Example |
+|-------|---------|---------|
+| `[0]` | Echo | `STS` |
+| `[1]` | Mode/state flags (6 chars) | `011000` |
+| `[2]` | Row 1: top icon bar (16 bytes, non-ASCII) | Signal/mode icons |
+| `[4]` | Row 2: channel name (16 chars, padded) | `PMR01 Simplex   ` |
+| `[6]` | Row 3: channel + frequency (16 chars) | `CH001  446.0062 ` |
+| `[8]` | Row 4: bottom icon bar (16 bytes, mixed) | CTCSS/delay/lockout icons |
+| `[10]` | Row 5: additional icons (16 bytes) | Mostly spaces + 2 icon bytes |
+| `[12]` | Row 6: icons + group number (16 bytes) | Icon bytes + `1` + spaces |
+| `[14-22]` | Status flags | `0,1,0,0,,,0,,0` |
+
+The status flags at the end correspond to GLG fields: `[14]`=squelch (0=closed,
+1=open), `[15]`=mute (0=off, 1=muted). Non-ASCII bytes (0x80-0xFF) in the display
+rows represent custom LCD characters for icons like signal bars, battery level, lock,
+and mode indicators.
+
+Because STS contains non-ASCII bytes, it cannot be used with `execute_raw()` (which
+uses ASCII decoding). Access it via a raw socket connection instead.
+
+##### BAV command — battery/power level
+
+BAV returns a single integer representing power level (e.g. `BAV,13`). On USB
+power with no batteries installed, the value fluctuates between 13-14. Safe to
+poll. May be useful for monitoring battery state in portable setups.
+
+### API Reference
+
+#### Scanner
+
+| Method | Description |
+|--------|-------------|
+| `Scanner.connect(port, baudrate=9600, timeout=2.0)` | Connect via serial port at a specific baud rate |
+| `Scanner.auto_connect(port, timeout=2.0)` | Auto-detect baud rate and connect |
+| `close()` | Close connection (exits program mode if active) |
+| `program_mode()` | Context manager for explicit program mode batching |
+| `get_model()` / `get_version()` | Scanner info |
+| `get_volume()` / `set_volume(0-15)` | Volume control |
+| `get_squelch()` / `set_squelch(0-15)` | Squelch control |
+| `get_status()` | Real-time scanner status via GLG (undocumented) |
+| `get_signal_strength()` | RSSI + frequency via PWR (undocumented, may not be supported) |
+| `get_battery_level()` | Battery level via BAV (undocumented) |
+| `ping()` | Health check — returns True if scanner responds |
+| `reconnect()` | Close and reopen connection |
+| `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |
+| `monitoring_session()` | Context manager: snapshot on enter, restore on exit |
+| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields (raises `ValidationError` if command/params contain `\r`, `\n`, or `,`) |
+| `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response |
+| `get_channel(index)` / `set_channel(ch)` | Channel read/write |
+| `delete_channel(index)` | Delete a channel |
+| `get_backlight()` / `set_backlight(mode)` | Backlight mode |
+| `get_charge_time()` / `set_charge_time(hrs)` | Battery charge time |
+| `get_contrast()` / `set_contrast(1-15)` | Display contrast |
+| `get_keypad()` / `set_keypad(settings)` | Keypad lock/beep |
+| `get_priority()` / `set_priority(mode)` | Priority mode |
+| `get_channel_group()` / `set_channel_group(g)` | Channel groups |
+| `get_search_settings()` / `set_search_settings(s)` | Search settings |
+| `get_close_call()` / `set_close_call(settings)` | Close Call |
+| `get_service_search_group()` / `set_service_search_group(g)` | Service search |
+| `get_custom_search_group()` / `set_custom_search_group(g)` | Custom search groups |
+| `get_custom_search_range(i)` / `set_custom_search_range(r)` | Custom search ranges |
+| `get_weather_alert()` / `set_weather_alert(bool)` | Weather alert |
+| `get_global_lockout_frequencies()` | List locked frequencies |
+| `lock_frequency(freq)` / `unlock_frequency(freq)` | Frequency lockout |
+| `clear_all_memory()` | Erase all channels |
+| `download_all_channels()` | Bulk download 500 channels |
+| `upload_channels(channels)` | Bulk upload channels |
+| `export_channels_csv(channels)` | Export to CSV string |
+| `export_channels_json(channels)` | Export to JSON string |
+| `import_channels_csv(text)` | Import from CSV |
+| `import_channels_json(text)` | Import from JSON |
+| `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
+
+#### ScannerMonitor
+
+| Method/Property | Description |
+|----------------|-------------|
+| `ScannerMonitor(scanner, config)` | Create monitor with optional config |
+| `start()` / `stop()` | Start/stop background polling thread |
+| `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
+| `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
+| `on_status_change` | Callback: `(ScannerStatus) -> None` |
+| `status` | Last polled `ScannerStatus` |
+| `is_running` | True if polling thread is active |
+| `is_receiving` | True if scanner is receiving |
+| `current_transmission` | In-progress `TransmissionEvent` or None |
+
+#### Program Mode
+
+Commands that modify scanner settings auto-enter program mode. For batching:
+
+```python
+with scanner.program_mode():
+    scanner.set_channel(ch1)
+    scanner.set_channel(ch2)
+    scanner.set_channel(ch3)
+# Exits program mode automatically
+```
+
+#### Frequency
+
+```python
+from uniden_scanner import Frequency
+
+f = Frequency.from_mhz("155.3125")
+print(f.mhz)          # Decimal('155.3125')
+print(f.wire_format)   # '01553125'
+print(f.is_empty)      # False
+```
+
+---
 
 ## Development
 
