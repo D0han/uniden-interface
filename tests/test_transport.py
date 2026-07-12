@@ -165,6 +165,37 @@ class TestSerialTransportConnectionLost:
             transport.read_until(b"\r")
 
 
+class TestSerialTransportCloseOpen:
+    def test_close_raising_still_clears_serial(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].close_exc = OSError("already gone")  # type: ignore[attr-defined]
+        with pytest.raises(OSError, match="already gone"):
+            transport.close()
+        assert not transport.is_open
+
+    def test_close_after_failed_close_is_noop(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].close_exc = OSError("already gone")  # type: ignore[attr-defined]
+        with pytest.raises(OSError, match="already gone"):
+            transport.close()
+        transport.close()  # No-op now that _serial is None; must not raise
+
+    def test_open_on_already_open_transport_closes_prior_handle(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        first = fake_serials[0]
+        assert not first.closed  # type: ignore[attr-defined]
+        transport.open()
+        assert first.closed  # type: ignore[attr-defined]
+        assert len(fake_serials) == 2
+        assert fake_serials[1] is not first
+        assert transport.is_open
+
+
 class TestWaitUntilFixture:
     def test_wait_until_returns_true_once_predicate_satisfied(
         self, wait_until: Callable[..., bool]

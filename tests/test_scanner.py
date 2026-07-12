@@ -64,8 +64,32 @@ class TestLifecycle:
         mock_transport.queue_response("PRG,OK")
         scanner._enter_program_mode()
         mock_transport.queue_response("ERR")  # EPG will raise CommandError
-        scanner.close()  # Must not raise — uses contextlib.suppress
+        scanner.close()  # Must not raise
         assert not mock_transport.is_open
+
+    def test_close_twice_is_idempotent(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("EPG,OK")
+        scanner.close()
+        scanner.close()  # Must not raise on second call
+        assert not mock_transport.is_open
+
+    def test_close_logs_warning_on_epg_failure(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("ERR")  # EPG will raise CommandError
+        with caplog.at_level("WARNING", logger="uniden_scanner.scanner"):
+            scanner.close()
+        assert not mock_transport.is_open  # transport still closed despite EPG failure
+        assert "Failed to exit program mode on close" in caplog.text
 
 
 class TestProgramMode:

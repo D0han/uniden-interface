@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import io
 import json
+import logging
 import re
 import threading
 from collections.abc import Callable, Iterator
@@ -60,6 +60,8 @@ from uniden_scanner.validators import (
 
 PROBE_BAUDRATES = (115200, 57600, 38400, 19200, 9600, 4800)
 PROBE_TIMEOUT = 0.5
+
+_log = logging.getLogger(__name__)
 
 
 class Scanner:
@@ -116,11 +118,14 @@ class Scanner:
 
     def close(self) -> None:
         """Close the connection, exiting program mode if active."""
-        if self._in_program_mode:
-            with contextlib.suppress(Exception):
-                self._exit_program_mode()
-        if self._transport.is_open:
-            self._transport.close()
+        with self._lock:
+            if self._in_program_mode:
+                try:
+                    self._exit_program_mode()
+                except Exception as exc:
+                    _log.warning("Failed to exit program mode on close: %s", exc)
+            if self._transport.is_open:
+                self._transport.close()
 
     def _with_connection_lost(self, action: Callable[[], list[str]]) -> list[str]:
         """Run *action* under the lock, deferring on_connection_lost until after release.

@@ -39,6 +39,8 @@ class SerialTransport:
         self._serial: serial.Serial | None = None
 
     def open(self) -> None:
+        if self._serial is not None:
+            self.close()
         try:
             self._serial = serial_module.serial_for_url(
                 self._port, self._baudrate, timeout=self._timeout
@@ -48,8 +50,10 @@ class SerialTransport:
 
     def close(self) -> None:
         if self._serial is not None:
-            self._serial.close()
-            self._serial = None
+            try:
+                self._serial.close()
+            finally:
+                self._serial = None
 
     def write(self, data: bytes) -> None:
         ser = self._serial
