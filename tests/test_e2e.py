@@ -47,20 +47,29 @@ def _make_mock_scanner(**kwargs: object) -> MagicMock:
 class TestParseGroupMaskEdgeCases:
     """Test the _parse_group_mask helper via the channel-groups command."""
 
-    def test_empty_string_mask_rejected(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_empty_string_mask_rejected(self, mock_connect: MagicMock) -> None:
         """Empty string should fail validation (line 56 — falsy branch)."""
+        mock_connect.return_value = _make_mock_scanner()
         result = CliRunner().invoke(main, [*_T, "channel-groups", ""])
         assert result.exit_code != 0
+        assert "must be characters of 0 or 1" in result.output
 
-    def test_service_groups_all_zeros_rejected(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_service_groups_all_zeros_rejected(self, mock_connect: MagicMock) -> None:
         """All-zeros mask for service-groups hits the 'not any(bits)' branch (line 59)."""
+        mock_connect.return_value = _make_mock_scanner()
         result = CliRunner().invoke(main, [*_T, "service-groups", "0000000000"])
         assert result.exit_code != 0
+        assert "at least one group must be enabled" in result.output
 
-    def test_custom_groups_all_zeros_rejected(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_custom_groups_all_zeros_rejected(self, mock_connect: MagicMock) -> None:
         """All-zeros mask for custom-groups hits the 'not any(bits)' branch (line 59)."""
+        mock_connect.return_value = _make_mock_scanner()
         result = CliRunner().invoke(main, [*_T, "custom-groups", "0000000000"])
         assert result.exit_code != 0
+        assert "at least one group must be enabled" in result.output
 
 
 # ---------------------------------------------------------------------------
