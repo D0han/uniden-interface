@@ -2,10 +2,74 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from uniden_scanner.scanner import Scanner
 from uniden_scanner.transport import MockTransport
+
+
+class FakeSerial:
+    """Stand-in for a pyserial `Serial` instance, injected via `fake_serials`."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.write_exc: Exception | None = None
+        self.read_exc: Exception | None = None
+        self.close_exc: Exception | None = None
+        self.written: list[bytes] = []
+
+    def write(self, data: bytes) -> None:
+        if self.write_exc:
+            raise self.write_exc
+        self.written.append(data)
+
+    def read_until(self, terminator: bytes) -> bytes:
+        if self.read_exc:
+            raise self.read_exc
+        return b"MDL,BC125AT\r"
+
+    def close(self) -> None:
+        if self.close_exc:
+            raise self.close_exc
+        self.closed = True
+
+
+@pytest.fixture
+def fake_serials(monkeypatch: pytest.MonkeyPatch) -> list[FakeSerial]:
+    """Track every FakeSerial created via `SerialTransport.open()`.
+
+    A list-factory so double-open tests can inspect each instance created.
+    """
+    created: list[FakeSerial] = []
+
+    def factory(*args: Any, **kwargs: Any) -> FakeSerial:
+        fs = FakeSerial()
+        created.append(fs)
+        return fs
+
+    monkeypatch.setattr("uniden_scanner.transport.serial_module.serial_for_url", factory)
+    return created
+
+
+@pytest.fixture
+def wait_until() -> Callable[..., bool]:
+    """Poll `predicate` until it returns truthy or `timeout` elapses."""
+
+    def _wait(
+        predicate: Callable[[], bool], timeout: float = 2.0, interval: float = 0.005
+    ) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(interval)
+        return predicate()
+
+    return _wait
 
 
 @pytest.fixture

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import serial as serial_module
@@ -78,9 +79,14 @@ class MockTransport:
     """In-memory transport for testing — queues responses and records sent data."""
 
     def __init__(self) -> None:
-        self._responses: list[bytes] = []
+        self._responses: list[bytes | Exception] = []
         self._sent: list[bytes] = []
         self._is_open: bool = False
+        self._lock = threading.Lock()
+        self._write_exc: Exception | None = None
+        self._write_after: int = 0
+        self.read_gate: threading.Event | None = None
+        self.read_started = threading.Event()
 
     def open(self) -> None:
         self._is_open = True
@@ -89,16 +95,29 @@ class MockTransport:
         self._is_open = False
 
     def write(self, data: bytes) -> None:
-        if not self._is_open:
-            raise TransportError("Transport not open")
-        self._sent.append(data)
+        with self._lock:
+            if not self._is_open:
+                raise TransportError("Transport not open")
+            if self._write_exc is not None:
+                if self._write_after <= 0:
+                    exc, self._write_exc = self._write_exc, None
+                    raise exc
+                self._write_after -= 1
+            self._sent.append(data)
 
     def read_until(self, terminator: bytes) -> bytes:
-        if not self._is_open:
-            raise TransportError("Transport not open")
-        if not self._responses:
-            raise TransportError("No queued responses")
-        return self._responses.pop(0)
+        if self.read_gate is not None:
+            self.read_started.set()
+            self.read_gate.wait(timeout=5.0)
+        with self._lock:
+            if not self._is_open:
+                raise TransportError("Transport not open")
+            if not self._responses:
+                raise TransportError("No queued responses")
+            item = self._responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
     @property
     def is_open(self) -> bool:
@@ -111,7 +130,26 @@ class MockTransport:
     def queue_response(self, *responses: str) -> None:
         """Queue one or more responses (as strings, will be CR-terminated)."""
         for r in responses:
-            self._responses.append(r.encode("ascii") + b"\r")
+            with self._lock:
+                self._responses.append(r.encode("ascii") + b"\r")
+
+    def queue_error(self, exc: Exception) -> None:
+        """Queue an exception to be raised on the next read_until call."""
+        with self._lock:
+            self._responses.append(exc)
+
+    def queue_raw(self, data: bytes) -> None:
+        """Queue exact bytes with no auto-CR and no ASCII encoding.
+
+        For testing unterminated, non-ASCII, or true-empty (b"") frames.
+        """
+        with self._lock:
+            self._responses.append(data)
+
+    def raise_on_write(self, exc: Exception, after: int = 0) -> None:
+        """Arm `write` to raise `exc` after `after` further successful writes."""
+        self._write_exc = exc
+        self._write_after = after
 
     def get_sent(self) -> list[str]:
         """Return all sent commands as decoded strings (without CR)."""
@@ -119,5 +157,10 @@ class MockTransport:
 
     def reset(self) -> None:
         """Clear all queued responses and sent history."""
-        self._responses.clear()
-        self._sent.clear()
+        with self._lock:
+            self._responses.clear()
+            self._sent.clear()
+        self._write_exc = None
+        self._write_after = 0
+        self.read_gate = None
+        self.read_started.clear()

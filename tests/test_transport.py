@@ -1,5 +1,8 @@
 """Tests for MockTransport behavior."""
 
+import threading
+from collections.abc import Callable
+
 import pytest
 
 from uniden_scanner.exceptions import TransportError
@@ -64,6 +67,93 @@ class TestMockTransport:
         assert t.get_sent() == []
         with pytest.raises(TransportError, match="No queued"):
             t.read_until(b"\r")
+
+
+class TestMockTransportInjectionHooks:
+    def test_queue_error_raised_on_read(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_error(TransportError("boom"))
+        with pytest.raises(TransportError, match="boom"):
+            t.read_until(b"\r")
+
+    def test_queue_raw_returns_exact_bytes(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_raw(b"")
+        assert t.read_until(b"\r") == b""
+
+    def test_queue_raw_no_auto_terminator_or_encoding(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_raw(b"\xff\xfe garbage, no CR")
+        assert t.read_until(b"\r") == b"\xff\xfe garbage, no CR"
+
+    def test_raise_on_write_fires_immediately_by_default(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.raise_on_write(TransportError("write failed"))
+        with pytest.raises(TransportError, match="write failed"):
+            t.write(b"MDL\r")
+
+    def test_raise_on_write_fires_after_n_writes(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.raise_on_write(TransportError("write failed"), after=2)
+        t.write(b"MDL\r")
+        t.write(b"VOL\r")
+        with pytest.raises(TransportError, match="write failed"):
+            t.write(b"SQL\r")
+        assert t.get_sent() == ["MDL", "VOL"]
+
+    def test_read_gate_blocks_until_released(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_response("MDL,BC125AT")
+        t.read_gate = threading.Event()
+        result: list[bytes] = []
+
+        def reader() -> None:
+            result.append(t.read_until(b"\r"))
+
+        thread = threading.Thread(target=reader)
+        thread.start()
+        assert t.read_started.wait(timeout=2.0)
+        assert result == []
+        t.read_gate.set()
+        thread.join(timeout=2.0)
+        assert result == [b"MDL,BC125AT\r"]
+
+    def test_reset_clears_injection_hooks(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.raise_on_write(TransportError("boom"))
+        t.read_gate = threading.Event()
+        t.reset()
+        assert t.read_gate is None
+        assert not t.read_started.is_set()
+        t.write(b"MDL\r")
+        assert t.get_sent() == ["MDL"]
+
+
+class TestFakeSerialFixture:
+    def test_fake_serials_tracks_instances(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        assert len(fake_serials) == 1
+        assert transport.is_open
+
+
+class TestWaitUntilFixture:
+    def test_wait_until_returns_true_once_predicate_satisfied(
+        self, wait_until: Callable[..., bool]
+    ) -> None:
+        flag = {"ready": False}
+        threading.Timer(0.02, lambda: flag.__setitem__("ready", True)).start()
+        assert wait_until(lambda: flag["ready"], timeout=1.0)
+
+    def test_wait_until_returns_false_on_timeout(self, wait_until: Callable[..., bool]) -> None:
+        assert not wait_until(lambda: False, timeout=0.05, interval=0.01)
 
 
 class TestProtocolCompliance:
