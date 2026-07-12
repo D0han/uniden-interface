@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -21,6 +22,7 @@ class Transport(Protocol):
     def close(self) -> None: ...
     def write(self, data: bytes) -> None: ...
     def read_until(self, terminator: bytes) -> bytes: ...
+    def reset_input_buffer(self) -> None: ...
 
     @property
     def is_open(self) -> bool: ...
@@ -73,6 +75,14 @@ class SerialTransport:
         except serial_module.SerialException as e:
             raise ConnectionLostError(f"Read failed on {self._port}: {e}") from e
 
+    def reset_input_buffer(self) -> None:
+        """Discard any unread bytes buffered by the OS/driver. Best-effort."""
+        ser = self._serial
+        if ser is None:
+            return
+        with contextlib.suppress(serial_module.SerialException):
+            ser.reset_input_buffer()
+
     @property
     def is_open(self) -> bool:
         return self._serial is not None
@@ -99,6 +109,7 @@ class MockTransport:
         self._write_after: int = 0
         self.read_gate: threading.Event | None = None
         self.read_started = threading.Event()
+        self.reset_input_buffer_calls: int = 0
 
     def open(self) -> None:
         self._is_open = True
@@ -130,6 +141,18 @@ class MockTransport:
         if isinstance(item, Exception):
             raise item
         return item
+
+    def reset_input_buffer(self) -> None:
+        """Discard one buffered stale response, mirroring real hardware semantics.
+
+        Only pops the head of the queue (rather than clearing it) so tests can
+        queue a stale frame followed by the next command's real response and
+        assert the stale one alone gets discarded.
+        """
+        with self._lock:
+            if self._responses:
+                self._responses.pop(0)
+        self.reset_input_buffer_calls += 1
 
     @property
     def is_open(self) -> bool:
@@ -176,3 +199,4 @@ class MockTransport:
         self._write_after = 0
         self.read_gate = None
         self.read_started.clear()
+        self.reset_input_buffer_calls = 0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import TYPE_CHECKING
 
@@ -14,6 +15,8 @@ from uniden_scanner.exceptions import (
 
 if TYPE_CHECKING:
     from uniden_scanner.transport import Transport
+
+_log = logging.getLogger(__name__)
 
 _ILLEGAL_COMMAND_CHARS = re.compile(r"[\r\n]")
 _ILLEGAL_PARAM_CHARS = re.compile(r"[\r\n,]")
@@ -30,6 +33,7 @@ class ProtocolHandler:
 
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+        self._needs_drain = False
 
     def execute(self, command: str, params: list[str] | None = None) -> list[str]:
         """Send a command and parse the response.
@@ -50,12 +54,18 @@ class ProtocolHandler:
         if params:
             parts.extend(params)
         wire = ",".join(parts) + "\r"
+
+        if self._needs_drain:
+            self._transport.reset_input_buffer()
+            self._needs_drain = False
+
         self._transport.write(wire.encode("ascii"))
 
         # Read response
         raw = self._transport.read_until(b"\r")
         if not raw.endswith(b"\r"):
             # Empty read (dead peer) and truncated/slow partial frames both land here.
+            self._needs_drain = True
             raise TransportTimeoutError(f"Incomplete response for {command}: {raw!r}")
         response = raw.decode("ascii").strip()
 
@@ -68,9 +78,11 @@ class ProtocolHandler:
         # Strip command prefix — first field should echo the command
         if fields[0] == command:
             fields = fields[1:]
-        else:
-            # Some commands return just the data without echo
-            pass
+        elif len(fields[0]) == 3 and fields[0].isalpha() and fields[0].isupper():
+            # Looks like a plausible command echo, but not the one we sent — possible desync.
+            _log.warning(
+                "Response for %s echoes %r — possible desync", command, fields[0]
+            )
 
         # Check for NG (not available in current mode)
         if fields == ["NG"]:

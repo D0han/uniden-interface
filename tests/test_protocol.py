@@ -5,6 +5,7 @@ import pytest
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
+    TransportError,
     TransportTimeoutError,
     ValidationError,
 )
@@ -123,6 +124,91 @@ class TestResponseParsing:
         transport.queue_response("UNEXPECTED,data,here")
         result = protocol.execute("MDL")
         assert result == ["UNEXPECTED", "data", "here"]
+
+
+class TestEchoMismatchWarning:
+    def test_plausible_echo_mismatch_logs_warning(
+        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport.queue_response("GLG,data,here")
+        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
+            result = protocol.execute("MDL")
+        assert result == ["GLG", "data", "here"]
+        assert "echoes 'GLG'" in caplog.text
+        assert "possible desync" in caplog.text
+
+    def test_non_command_shaped_echo_logs_nothing(
+        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # First field isn't a plausible 3-letter uppercase command code — no warning.
+        transport.queue_response("UNEXPECTED,data,here")
+        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
+            result = protocol.execute("MDL")
+        assert result == ["UNEXPECTED", "data", "here"]
+        assert caplog.text == ""
+
+    def test_matching_echo_logs_nothing(
+        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        transport.queue_response("MDL,BC125AT")
+        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
+            result = protocol.execute("MDL")
+        assert result == ["BC125AT"]
+        assert caplog.text == ""
+
+
+class TestStaleInputDrain:
+    def test_no_drain_when_no_prior_timeout(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("MDL,BC125AT")
+        protocol.execute("MDL")
+        assert transport.reset_input_buffer_calls == 0
+
+    def test_drains_on_next_execute_after_timeout(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError):
+            protocol.execute("GLG")
+        assert transport.reset_input_buffer_calls == 0
+
+        # A late GLG reply is already sitting in the buffer ahead of VOL's
+        # eventual real response.
+        transport.queue_response("GLG,STALE")
+        transport.queue_response("VOL,05")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["05"]
+
+    def test_drain_flag_clears_after_one_drain(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError):
+            protocol.execute("GLG")
+
+        transport.queue_response("GLG,STALE")
+        transport.queue_response("VOL,05")
+        protocol.execute("VOL")
+        assert transport.reset_input_buffer_calls == 1
+
+        transport.queue_response("SQL,03")
+        protocol.execute("SQL")
+        assert transport.reset_input_buffer_calls == 1  # no second drain — flag was cleared
+
+    def test_stale_response_discarded_instead_of_poisoning_next_command(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError):
+            protocol.execute("GLG")
+
+        # A late reply to the timed-out GLG sits in the buffer when VOL is sent.
+        transport.queue_response("GLG,STALE")
+        with pytest.raises(TransportError, match="No queued responses"):
+            protocol.execute("VOL")
 
 
 class TestErrorHandling:
