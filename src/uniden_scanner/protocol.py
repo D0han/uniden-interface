@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
     TransportTimeoutError,
+    ValidationError,
 )
 
 if TYPE_CHECKING:
     from uniden_scanner.transport import Transport
+
+_ILLEGAL_COMMAND_CHARS = re.compile(r"[\r\n]")
+_ILLEGAL_PARAM_CHARS = re.compile(r"[\r\n,]")
 
 
 class ProtocolHandler:
@@ -33,6 +38,14 @@ class ProtocolHandler:
         Raises CommandError for ERR, CommandNotAvailableError for NG.
         """
         # Build wire command
+        if _ILLEGAL_COMMAND_CHARS.search(command):
+            raise ValidationError(f"Command contains illegal framing character: {command!r}")
+        if params:
+            for p in params:
+                if _ILLEGAL_PARAM_CHARS.search(p):
+                    raise ValidationError(
+                        f"Command param contains illegal framing character: {p!r}"
+                    )
         parts = [command]
         if params:
             parts.extend(params)

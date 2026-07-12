@@ -6,6 +6,7 @@ from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
     TransportTimeoutError,
+    ValidationError,
 )
 from uniden_scanner.protocol import ProtocolHandler
 from uniden_scanner.transport import MockTransport
@@ -41,6 +42,55 @@ class TestCommandFraming:
         protocol.execute("CIN", ["1", "Test", "01553125", "FM", "0", "2", "0", "0"])
         sent = transport.get_sent()
         assert sent == ["CIN,1,Test,01553125,FM,0,2,0,0"]
+
+
+class TestFramingGuard:
+    def test_param_with_comma_rejected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        with pytest.raises(ValidationError, match="illegal framing character"):
+            protocol.execute("CIN", ["1", "Bad,Name"])
+        assert transport.get_sent() == []
+
+    def test_param_with_cr_rejected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        with pytest.raises(ValidationError, match="illegal framing character"):
+            protocol.execute("CIN", ["1", "Bad\rName"])
+        assert transport.get_sent() == []
+
+    def test_param_with_lf_rejected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        with pytest.raises(ValidationError, match="illegal framing character"):
+            protocol.execute("CIN", ["1", "Bad\nName"])
+        assert transport.get_sent() == []
+
+    def test_command_with_cr_rejected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        with pytest.raises(ValidationError, match="illegal framing character"):
+            protocol.execute("VOL\r", ["5"])
+        assert transport.get_sent() == []
+
+    def test_valid_command_round_trips_unchanged(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("CIN,OK")
+        protocol.execute("CIN", ["1", "Test", "01553125", "FM", "0", "2", "0", "0"])
+        assert transport.get_sent() == ["CIN,1,Test,01553125,FM,0,2,0,0"]
+
+    def test_name_param_with_embedded_cr_rejected_at_protocol_layer(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # Mirrors the Aspect1/security finding-9 repro (CR-in-name framing
+        # injection) at the protocol layer, as defense-in-depth even though
+        # scanner.py-level name validation is a separate guard.
+        with pytest.raises(ValidationError, match="illegal framing character"):
+            protocol.execute(
+                "CIN", ["1", "Evil\rVOL,99", "01553125", "FM", "0", "2", "0", "0"]
+            )
+        assert transport.get_sent() == []
 
 
 class TestResponseParsing:
