@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
@@ -10,13 +11,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from uniden_scanner.exceptions import TransportError
+from uniden_scanner.exceptions import TransportError, TransportTimeoutError
 from uniden_scanner.models import Frequency, Modulation, ScannerStatus
 
 if TYPE_CHECKING:
     from uniden_scanner.scanner import Scanner
 
 _log = logging.getLogger(__name__)
+
+_MAX_CONSECUTIVE_TIMEOUTS = 3
 
 
 @dataclass(frozen=True)
@@ -146,27 +149,37 @@ class ScannerMonitor:
     # --- Internal polling loop ---
 
     def _run(self) -> None:
+        consecutive_timeouts = 0
         while not self._stop_event.is_set():
             try:
                 status = self._scanner.get_status()
+                rssi: int | None = None
+                if self._config.include_signal_strength and status.is_receiving:
+                    result = self._scanner.get_signal_strength()
+                    if result is not None:
+                        rssi = result[0]
+            except TransportTimeoutError:
+                consecutive_timeouts += 1
+                _log.warning("Monitor poll timed out (%d consecutive)", consecutive_timeouts)
+                if consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS:
+                    break
+                self._stop_event.wait(self._config.poll_interval)
+                continue
             except TransportError:
-                # Connection lost — stop cleanly rather than crash the thread
+                # Connection lost (GLG or PWR) — stop cleanly rather than crash the thread
                 break
             except Exception:
                 _log.exception("Unexpected error in monitor poll cycle; skipping")
                 self._stop_event.wait(self._config.poll_interval)
                 continue
 
+            consecutive_timeouts = 0
+            if rssi is not None:
+                status = dataclasses.replace(status, signal_strength=rssi)
+
             with self._lock:
                 prev = self._last_status
                 self._last_status = status
-
-            # Signal strength
-            rssi: int | None = None
-            if self._config.include_signal_strength and status.is_receiving:
-                result = self._scanner.get_signal_strength()
-                if result is not None:
-                    rssi = result[0]
 
             self._process_status(status, prev, rssi)
             self._stop_event.wait(self._config.poll_interval)

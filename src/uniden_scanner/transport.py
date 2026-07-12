@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import serial as serial_module
 
-from uniden_scanner.exceptions import TransportError
+from uniden_scanner.exceptions import ConnectionLostError, TransportError
 
 if TYPE_CHECKING:
     import serial
@@ -52,14 +52,22 @@ class SerialTransport:
             self._serial = None
 
     def write(self, data: bytes) -> None:
-        if self._serial is None:
+        ser = self._serial
+        if ser is None:
             raise TransportError("Transport not open")
-        self._serial.write(data)
+        try:
+            ser.write(data)
+        except serial_module.SerialException as e:
+            raise ConnectionLostError(f"Write failed on {self._port}: {e}") from e
 
     def read_until(self, terminator: bytes) -> bytes:
-        if self._serial is None:
+        ser = self._serial
+        if ser is None:
             raise TransportError("Transport not open")
-        return self._serial.read_until(terminator)
+        try:
+            return ser.read_until(terminator)
+        except serial_module.SerialException as e:
+            raise ConnectionLostError(f"Read failed on {self._port}: {e}") from e
 
     @property
     def is_open(self) -> bool:

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from uniden_scanner.exceptions import CommandError, CommandNotAvailableError
+from uniden_scanner.exceptions import (
+    CommandError,
+    CommandNotAvailableError,
+    TransportTimeoutError,
+)
 
 if TYPE_CHECKING:
     from uniden_scanner.transport import Transport
@@ -37,10 +41,10 @@ class ProtocolHandler:
 
         # Read response
         raw = self._transport.read_until(b"\r")
+        if not raw.endswith(b"\r"):
+            # Empty read (dead peer) and truncated/slow partial frames both land here.
+            raise TransportTimeoutError(f"Incomplete response for {command}: {raw!r}")
         response = raw.decode("ascii").strip()
-
-        if not response:
-            raise CommandError(f"Empty response for command {command}")
 
         fields = response.split(",")
 
@@ -56,7 +60,7 @@ class ProtocolHandler:
             pass
 
         # Check for NG (not available in current mode)
-        if fields and fields[-1] == "NG":
+        if fields == ["NG"]:
             raise CommandNotAvailableError(f"Command {command} not available in current mode")
 
         # OK response (setter acknowledgment)

@@ -4,8 +4,9 @@ import threading
 from collections.abc import Callable
 
 import pytest
+import serial as serial_module
 
-from uniden_scanner.exceptions import TransportError
+from uniden_scanner.exceptions import ConnectionLostError, TransportError
 from uniden_scanner.transport import MockTransport, SerialTransport, Transport
 
 
@@ -142,6 +143,26 @@ class TestFakeSerialFixture:
         transport.open()
         assert len(fake_serials) == 1
         assert transport.is_open
+
+
+class TestSerialTransportConnectionLost:
+    def test_write_serial_exception_becomes_connection_lost(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].write_exc = serial_module.SerialException("unplugged")  # type: ignore[attr-defined]
+        with pytest.raises(ConnectionLostError, match="unplugged"):
+            transport.write(b"MDL\r")
+
+    def test_read_serial_exception_becomes_connection_lost(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].read_exc = serial_module.SerialException("unplugged")  # type: ignore[attr-defined]
+        with pytest.raises(ConnectionLostError, match="unplugged"):
+            transport.read_until(b"\r")
 
 
 class TestWaitUntilFixture:

@@ -2,7 +2,11 @@
 
 import pytest
 
-from uniden_scanner.exceptions import CommandError, CommandNotAvailableError
+from uniden_scanner.exceptions import (
+    CommandError,
+    CommandNotAvailableError,
+    TransportTimeoutError,
+)
 from uniden_scanner.protocol import ProtocolHandler
 from uniden_scanner.transport import MockTransport
 
@@ -83,6 +87,15 @@ class TestErrorHandling:
             protocol.execute("CIN", ["1"])
 
     def test_empty_response(self, transport: MockTransport, protocol: ProtocolHandler) -> None:
-        transport.queue_response("")
-        with pytest.raises(CommandError, match="Empty"):
+        # A truly empty read (dead peer, no terminator) is a timeout, not an
+        # empty-but-terminated response.
+        transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError, match="Incomplete"):
+            protocol.execute("MDL")
+
+    def test_unterminated_response(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"MDL,BC125A")
+        with pytest.raises(TransportTimeoutError, match="Incomplete"):
             protocol.execute("MDL")

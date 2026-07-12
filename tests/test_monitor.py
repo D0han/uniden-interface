@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
-from uniden_scanner.exceptions import TransportError
+from uniden_scanner.exceptions import ConnectionLostError, TransportError
 from uniden_scanner.models import (
     Modulation,
     ScannerStatus,
@@ -183,6 +184,20 @@ class TestGetStatus:
         result = scanner.get_signal_strength()
         assert result is None
 
+    def test_get_signal_strength_timeout_returns_none(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"")
+        result = scanner.get_signal_strength()
+        assert result is None
+
+    def test_get_battery_level_timeout_returns_none(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"")
+        result = scanner.get_battery_level()
+        assert result is None
+
 
 # ---------------------------------------------------------------------------
 # Scanner.ping / reconnect
@@ -213,11 +228,23 @@ class TestPingReconnect:
         scanner = Scanner(mock_transport)
         callback = MagicMock()
         scanner.on_connection_lost = callback
-        # No response queued → TransportError
-        with pytest.raises(TransportError):
+        mock_transport.queue_error(ConnectionLostError("disconnected"))
+        with pytest.raises(ConnectionLostError):
             scanner.get_model()
         callback.assert_called_once()
-        assert isinstance(callback.call_args[0][0], TransportError)
+        assert isinstance(callback.call_args[0][0], ConnectionLostError)
+
+    def test_generic_transport_error_does_not_fire_connection_lost(
+        self, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        callback = MagicMock()
+        scanner.on_connection_lost = callback
+        # No response queued → plain TransportError, not a disconnect.
+        with pytest.raises(TransportError):
+            scanner.get_model()
+        callback.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +545,69 @@ class TestScannerMonitor:
         time.sleep(0.2)
         # Monitor should have stopped due to transport error
         assert not monitor.is_running
+
+    def test_transient_timeouts_then_success_keeps_running(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # Two transient (non-empty-slot) timeouts, below the 3-consecutive
+        # escalation threshold, followed by plenty of good polls.
+        mock_transport.queue_raw(b"")
+        mock_transport.queue_raw(b"")
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        try:
+            assert wait_until(lambda: len(mock_transport.get_sent()) >= 5, timeout=2.0)
+            assert monitor.is_running
+        finally:
+            monitor.stop()
+
+    def test_three_consecutive_timeouts_breaks_monitor(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(3):
+            mock_transport.queue_raw(b"")
+        # Extra responses queued so a bug that doesn't break would keep polling.
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+    def test_connection_lost_from_glg_breaks_monitor_immediately(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+    def test_connection_lost_from_pwr_breaks_monitor_immediately(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # Receiving status so the PWR poll is issued, then it disconnects.
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        monitor = ScannerMonitor(
+            scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        )
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
 
     def test_is_receiving_property(self, mock_transport: MockTransport) -> None:
         mock_transport.open()

@@ -27,3 +27,7 @@ class TransportError(UnidenError):
 
 class ConnectionLostError(TransportError):
     """Connection to the scanner was lost (e.g. USB disconnect)."""
+
+
+class TransportTimeoutError(TransportError):
+    """Read timed out — device said nothing (not necessarily disconnected)."""

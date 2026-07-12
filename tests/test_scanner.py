@@ -5,7 +5,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from uniden_scanner.exceptions import ProgramModeError, TransportError, ValidationError
+from uniden_scanner.exceptions import (
+    ConnectionLostError,
+    ProgramModeError,
+    TransportError,
+    TransportTimeoutError,
+    ValidationError,
+)
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -720,3 +726,47 @@ class TestAutoConnect:
 class TestBaudrateProperty:
     def test_baudrate_property(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         assert scanner.baudrate == 9600
+
+
+class TestConnectionLostCallback:
+    def test_fires_once_after_lock_release(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+        seen: list[BaseException] = []
+        scanner.on_connection_lost = seen.append
+        with pytest.raises(ConnectionLostError):
+            scanner.get_model()
+        assert len(seen) == 1
+
+    def test_reentrant_callback_does_not_recurse(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        # Two connection-lost errors queued: one for the triggering call, one
+        # for the re-entrant call the callback makes.
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+        mock_transport.queue_error(ConnectionLostError("still unplugged"))
+        calls: list[BaseException] = []
+
+        def on_lost(exc: TransportError) -> None:
+            calls.append(exc)
+            # Re-enter _execute on the same thread — must not re-fire this
+            # callback (would recurse without the reentrancy guard).
+            with pytest.raises(ConnectionLostError):
+                scanner.get_version()
+
+        scanner.on_connection_lost = on_lost
+        with pytest.raises(ConnectionLostError):
+            scanner.get_model()
+        assert len(calls) == 1
+        assert scanner._in_lost_callback is False
+
+    def test_timeout_does_not_fire_connection_lost(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"")
+        callback = MagicMock()
+        scanner.on_connection_lost = callback
+        with pytest.raises(TransportTimeoutError):
+            scanner.get_model()
+        callback.assert_not_called()

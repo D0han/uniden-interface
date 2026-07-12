@@ -17,8 +17,10 @@ from uniden_scanner.ctcss_dcs import display_to_wire_code
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
+    ConnectionLostError,
     ProgramModeError,
     TransportError,
+    TransportTimeoutError,
     ValidationError,
 )
 from uniden_scanner.models import (
@@ -68,6 +70,7 @@ class Scanner:
         self._protocol = ProtocolHandler(transport)
         self._in_program_mode = False
         self._lock = threading.RLock()
+        self._in_lost_callback = False
         self.on_connection_lost: Callable[[TransportError], None] | None = None
 
     @classmethod
@@ -119,15 +122,37 @@ class Scanner:
         if self._transport.is_open:
             self._transport.close()
 
-    def _execute(self, command: str, params: list[str] | None = None) -> list[str]:
-        """Thread-safe command execution with connection-lost callback."""
+    def _with_connection_lost(self, action: Callable[[], list[str]]) -> list[str]:
+        """Run *action* under the lock, deferring on_connection_lost until after release.
+
+        Firing the callback after the lock is released avoids stalling other
+        threads (or deadlocking) if the callback itself calls back into the
+        scanner.  The reentrancy guard ensures a callback that re-enters
+        ``_execute`` on the same thread doesn't re-fire itself.
+        """
+        callback = None
+        lost: ConnectionLostError | None = None
         with self._lock:
             try:
-                return self._protocol.execute(command, params)
-            except TransportError as exc:
-                if self.on_connection_lost is not None:
-                    self.on_connection_lost(exc)
-                raise
+                return action()
+            except ConnectionLostError as exc:
+                lost = exc
+                if self.on_connection_lost is not None and not self._in_lost_callback:
+                    callback = self.on_connection_lost
+                    self._in_lost_callback = True
+        # Reached only on ConnectionLostError.
+        if callback is not None:
+            try:
+                callback(lost)
+            finally:
+                with self._lock:
+                    self._in_lost_callback = False
+        assert lost is not None
+        raise lost
+
+    def _execute(self, command: str, params: list[str] | None = None) -> list[str]:
+        """Thread-safe command execution with connection-lost callback."""
+        return self._with_connection_lost(lambda: self._protocol.execute(command, params))
 
     # --- Program mode management ---
 
@@ -213,7 +238,7 @@ class Scanner:
         """
         try:
             fields = self._execute("BAV")
-        except (CommandError, CommandNotAvailableError):
+        except (CommandError, CommandNotAvailableError, TransportTimeoutError):
             return None
         if not fields or not fields[0]:
             return None
@@ -230,7 +255,7 @@ class Scanner:
         """
         try:
             fields = self._execute("PWR")
-        except (CommandError, CommandNotAvailableError):
+        except (CommandError, CommandNotAvailableError, TransportTimeoutError):
             return None
         if not fields or len(fields) < 2:
             return None
