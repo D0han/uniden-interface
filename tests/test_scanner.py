@@ -96,6 +96,16 @@ class TestLifecycle:
         assert not mock_transport.is_open  # transport still closed despite EPG failure
         assert "Failed to exit program mode on close" in caplog.text
 
+    def test_enter_reopens_previously_closed_transport(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        scanner.close()
+        assert not mock_transport.is_open
+        with scanner as reopened:
+            assert reopened is scanner
+            assert mock_transport.is_open
+        assert not mock_transport.is_open
+
 
 class TestProgramMode:
     def test_enter_exit(self, scanner: Scanner, mock_transport: MockTransport) -> None:
@@ -974,6 +984,126 @@ class TestBulkOperations:
         assert len(mock_transport.get_sent()) == 3
 
 
+class TestSnapshotRestore:
+    """snapshot(include_channels=True)/restore() bulk round-trip.
+
+    Settings getters/setters are individually tested elsewhere; here we only
+    need to verify the include_channels orchestration, so they're mocked out
+    (scanner_in_prg means program_mode() is a no-op — no wire traffic).
+    """
+
+    def test_snapshot_include_channels_and_restore_round_trip(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"))]
+        with (
+            patch.object(scanner_in_prg, "get_volume", return_value=8),
+            patch.object(scanner_in_prg, "get_squelch", return_value=3),
+            patch.object(scanner_in_prg, "get_backlight", return_value=BacklightMode.ALWAYS_OFF),
+            patch.object(scanner_in_prg, "get_contrast", return_value=8),
+            patch.object(scanner_in_prg, "get_charge_time", return_value=14),
+            patch.object(scanner_in_prg, "get_keypad", return_value=KeypadSettings()),
+            patch.object(scanner_in_prg, "get_priority", return_value=PriorityMode.OFF),
+            patch.object(scanner_in_prg, "get_weather_alert", return_value=False),
+            patch.object(scanner_in_prg, "get_search_settings", return_value=SearchSettings()),
+            patch.object(scanner_in_prg, "get_close_call", return_value=CloseCallSettings()),
+            patch.object(scanner_in_prg, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(
+                scanner_in_prg, "get_service_search_group", return_value=ServiceSearchGroup()
+            ),
+            patch.object(
+                scanner_in_prg, "get_custom_search_group", return_value=CustomSearchGroup()
+            ),
+            patch.object(
+                scanner_in_prg, "get_custom_search_range", return_value=CustomSearchRange()
+            ),
+            patch.object(
+                scanner_in_prg, "download_all_channels", return_value=channels
+            ) as mock_download,
+        ):
+            snap = scanner_in_prg.snapshot(include_channels=True)
+
+        assert snap.channels == channels
+        assert len(snap.custom_search_ranges) == 10
+        mock_download.assert_called_once_with(None)
+        assert mock_transport.get_sent() == []
+
+        with (
+            patch.object(scanner_in_prg, "set_volume") as mock_set_volume,
+            patch.object(scanner_in_prg, "set_squelch"),
+            patch.object(scanner_in_prg, "set_backlight"),
+            patch.object(scanner_in_prg, "set_contrast"),
+            patch.object(scanner_in_prg, "set_charge_time"),
+            patch.object(scanner_in_prg, "set_keypad"),
+            patch.object(scanner_in_prg, "set_priority"),
+            patch.object(scanner_in_prg, "set_weather_alert"),
+            patch.object(scanner_in_prg, "set_search_settings"),
+            patch.object(scanner_in_prg, "set_close_call"),
+            patch.object(scanner_in_prg, "set_channel_group"),
+            patch.object(scanner_in_prg, "set_service_search_group"),
+            patch.object(scanner_in_prg, "set_custom_search_group"),
+            patch.object(scanner_in_prg, "set_custom_search_range"),
+            patch.object(scanner_in_prg, "upload_channels") as mock_upload,
+        ):
+            scanner_in_prg.restore(snap)
+
+        mock_set_volume.assert_called_once_with(8)
+        mock_upload.assert_called_once_with(channels, skip_empty=False, progress_callback=None)
+        assert mock_transport.get_sent() == []
+
+    def test_snapshot_without_channels_skips_download_and_restore_skips_upload(
+        self, scanner_in_prg: Scanner
+    ) -> None:
+        with (
+            patch.object(scanner_in_prg, "get_volume", return_value=8),
+            patch.object(scanner_in_prg, "get_squelch", return_value=3),
+            patch.object(scanner_in_prg, "get_backlight", return_value=BacklightMode.ALWAYS_OFF),
+            patch.object(scanner_in_prg, "get_contrast", return_value=8),
+            patch.object(scanner_in_prg, "get_charge_time", return_value=14),
+            patch.object(scanner_in_prg, "get_keypad", return_value=KeypadSettings()),
+            patch.object(scanner_in_prg, "get_priority", return_value=PriorityMode.OFF),
+            patch.object(scanner_in_prg, "get_weather_alert", return_value=False),
+            patch.object(scanner_in_prg, "get_search_settings", return_value=SearchSettings()),
+            patch.object(scanner_in_prg, "get_close_call", return_value=CloseCallSettings()),
+            patch.object(scanner_in_prg, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(
+                scanner_in_prg, "get_service_search_group", return_value=ServiceSearchGroup()
+            ),
+            patch.object(
+                scanner_in_prg, "get_custom_search_group", return_value=CustomSearchGroup()
+            ),
+            patch.object(
+                scanner_in_prg, "get_custom_search_range", return_value=CustomSearchRange()
+            ),
+            patch.object(scanner_in_prg, "download_all_channels") as mock_download,
+        ):
+            snap = scanner_in_prg.snapshot(include_channels=False)
+
+        assert snap.channels is None
+        mock_download.assert_not_called()
+
+        with (
+            patch.object(scanner_in_prg, "set_volume"),
+            patch.object(scanner_in_prg, "set_squelch"),
+            patch.object(scanner_in_prg, "set_backlight"),
+            patch.object(scanner_in_prg, "set_contrast"),
+            patch.object(scanner_in_prg, "set_charge_time"),
+            patch.object(scanner_in_prg, "set_keypad"),
+            patch.object(scanner_in_prg, "set_priority"),
+            patch.object(scanner_in_prg, "set_weather_alert"),
+            patch.object(scanner_in_prg, "set_search_settings"),
+            patch.object(scanner_in_prg, "set_close_call"),
+            patch.object(scanner_in_prg, "set_channel_group"),
+            patch.object(scanner_in_prg, "set_service_search_group"),
+            patch.object(scanner_in_prg, "set_custom_search_group"),
+            patch.object(scanner_in_prg, "set_custom_search_range"),
+            patch.object(scanner_in_prg, "upload_channels") as mock_upload,
+        ):
+            scanner_in_prg.restore(snap)
+
+        mock_upload.assert_not_called()
+
+
 # --- Import/Export ---
 
 
@@ -1148,6 +1278,26 @@ class TestImportExport:
         with pytest.raises(ValidationError):
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
+
+    def test_csv_import_truncates_at_500_channel_cap(self, scanner: Scanner) -> None:
+        header = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+        )
+        # Row 501 has an out-of-range index (501) — never parsed since the cap
+        # break happens before the row is read, so it can't trip validation.
+        rows = "".join(f"{i},Ch{i},155.3125,,FM,0,2,False,False\n" for i in range(1, 502))
+        channels = scanner.import_channels_csv(header + rows)
+        assert len(channels) == 500
+        assert channels[-1].index == 500
+
+    def test_json_import_truncates_at_500_channel_cap(self, scanner: Scanner) -> None:
+        data = [
+            {"index": i, "name": f"Ch{i}", "frequency_raw": 1553125, "ctcss_dcs": 0}
+            for i in range(1, 502)
+        ]
+        channels = scanner.import_channels_json(json.dumps(data))
+        assert len(channels) == 500
+        assert channels[-1].index == 500
 
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (
