@@ -825,3 +825,72 @@ class TestConnectionLostCallback:
         with pytest.raises(TransportTimeoutError):
             scanner.get_model()
         callback.assert_not_called()
+
+
+class TestRawAccessValidation:
+    """v1.1.1 security-hardening validation for execute_raw/send_raw (scanner.py:310-342)."""
+
+    def test_execute_raw_rejects_cr_in_command(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.execute_raw("MDL\rCLR")
+        assert mock_transport.get_sent() == []
+
+    def test_execute_raw_rejects_lf_in_command(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.execute_raw("MDL\nCLR")
+        assert mock_transport.get_sent() == []
+
+    def test_execute_raw_rejects_comma_in_param(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.execute_raw("VOL", ["5,EXTRA"])
+        assert mock_transport.get_sent() == []
+
+    def test_execute_raw_rejects_cr_lf_in_param(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.execute_raw("VOL", ["5\r"])
+        assert mock_transport.get_sent() == []
+
+    def test_execute_raw_valid_call_round_trips(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("MDL,BC125AT")
+        fields = scanner.execute_raw("MDL")
+        assert fields == ["BC125AT"]
+        assert mock_transport.get_sent() == ["MDL"]
+
+    def test_send_raw_rejects_payload_over_max_length(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.send_raw("x" * 257)
+        assert mock_transport.get_sent() == []
+
+    def test_send_raw_accepts_payload_at_max_length(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("OK")
+        resp = scanner.send_raw("x" * 256)
+        assert resp == "OK"
+
+    def test_send_raw_rejects_non_ascii(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError):
+            scanner.send_raw("café")
+        assert mock_transport.get_sent() == []
+
+    def test_send_raw_valid_call_round_trips(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("MDL,BC125AT")
+        resp = scanner.send_raw("MDL\r")
+        assert resp == "MDL,BC125AT"
+        assert mock_transport.get_sent() == ["MDL"]
