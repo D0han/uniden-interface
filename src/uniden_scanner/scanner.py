@@ -178,29 +178,69 @@ class Scanner:
     # --- Program mode management ---
 
     def _enter_program_mode(self) -> None:
-        try:
-            self._execute("PRG")
-        except CommandNotAvailableError as exc:
-            raise ProgramModeError("Failed to enter program mode") from exc
-        self._in_program_mode = True
+        """Idempotent, lock-atomic: no-op if already in program mode."""
+        with self._lock:
+            if self._in_program_mode:
+                return
+            try:
+                self._execute("PRG")
+            except CommandNotAvailableError as exc:
+                raise ProgramModeError("Failed to enter program mode") from exc
+            self._in_program_mode = True
 
     def _exit_program_mode(self) -> None:
-        self._execute("EPG")
-        self._in_program_mode = False
+        """Idempotent, lock-atomic: no-op if not in program mode."""
+        with self._lock:
+            if not self._in_program_mode:
+                return
+            self._execute("EPG")
+            self._in_program_mode = False
 
     def _ensure_program_mode(self) -> None:
-        """Lazily enter program mode if not already in it."""
-        if not self._in_program_mode:
-            self._enter_program_mode()
+        """Lazily enter program mode if not already in it, atomically."""
+        with self._lock:
+            if not self._in_program_mode:
+                self._enter_program_mode()
+
+    def _program_execute(self, command: str, params: list[str] | None = None) -> list[str]:
+        """Ensure program mode and execute *command* under a single lock hold.
+
+        Closes the TOCTOU window between a bare ``_ensure_program_mode()``
+        call and the following ``_execute()`` — without this, a concurrent
+        thread's ``program_mode()`` exit could interleave between the two
+        and send the command outside program mode.
+        """
+        with self._lock:
+            self._ensure_program_mode()
+            return self._execute(command, params)
 
     @contextmanager
     def program_mode(self) -> Iterator[Scanner]:
-        """Context manager for explicit program mode batching."""
-        self._enter_program_mode()
+        """Context manager for explicit program mode batching.
+
+        Idempotent and state-restoring: if the scanner is already in
+        program mode when entered, this call does not exit program mode
+        on close — only the call that actually entered it does. The lock
+        is held only for the enter/exit bookkeeping, not across the
+        yielded body, so a long-running body doesn't block other threads'
+        unrelated commands.
+        """
+        with self._lock:
+            entered = not self._in_program_mode
+            self._enter_program_mode()
         try:
             yield self
         finally:
-            self._exit_program_mode()
+            if entered:
+                self._exit_program_mode()
+
+    def exit_program_mode(self) -> None:
+        """Exit program mode if currently in it, resuming normal scanning.
+
+        For callers who only used a single program-mode getter/setter and
+        want to resume scanning without closing the connection.
+        """
+        self._exit_program_mode()
 
     # --- Non-program-mode commands ---
 
@@ -370,22 +410,23 @@ class Scanner:
         (slow).  The optional *progress_callback* is forwarded to
         ``download_all_channels``.
         """
-        snap = ScannerSnapshot(
-            volume=self.get_volume(),
-            squelch=self.get_squelch(),
-            backlight=self.get_backlight(),
-            contrast=self.get_contrast(),
-            charge_time=self.get_charge_time(),
-            keypad=self.get_keypad(),
-            priority=self.get_priority(),
-            weather_alert=self.get_weather_alert(),
-            search_settings=self.get_search_settings(),
-            close_call=self.get_close_call(),
-            channel_group=self.get_channel_group(),
-            service_search_group=self.get_service_search_group(),
-            custom_search_group=self.get_custom_search_group(),
-            custom_search_ranges=[self.get_custom_search_range(i) for i in range(1, 11)],
-        )
+        with self.program_mode():
+            snap = ScannerSnapshot(
+                volume=self.get_volume(),
+                squelch=self.get_squelch(),
+                backlight=self.get_backlight(),
+                contrast=self.get_contrast(),
+                charge_time=self.get_charge_time(),
+                keypad=self.get_keypad(),
+                priority=self.get_priority(),
+                weather_alert=self.get_weather_alert(),
+                search_settings=self.get_search_settings(),
+                close_call=self.get_close_call(),
+                channel_group=self.get_channel_group(),
+                service_search_group=self.get_service_search_group(),
+                custom_search_group=self.get_custom_search_group(),
+                custom_search_ranges=[self.get_custom_search_range(i) for i in range(1, 11)],
+            )
         if include_channels:
             snap.channels = self.download_all_channels(progress_callback)
         return snap
@@ -396,21 +437,22 @@ class Scanner:
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> None:
         """Restore scanner state from a previously captured snapshot."""
-        self.set_volume(snap.volume)
-        self.set_squelch(snap.squelch)
-        self.set_backlight(snap.backlight)
-        self.set_contrast(snap.contrast)
-        self.set_charge_time(snap.charge_time)
-        self.set_keypad(snap.keypad)
-        self.set_priority(snap.priority)
-        self.set_weather_alert(snap.weather_alert)
-        self.set_search_settings(snap.search_settings)
-        self.set_close_call(snap.close_call)
-        self.set_channel_group(snap.channel_group)
-        self.set_service_search_group(snap.service_search_group)
-        self.set_custom_search_group(snap.custom_search_group)
-        for sr in snap.custom_search_ranges:
-            self.set_custom_search_range(sr)
+        with self.program_mode():
+            self.set_volume(snap.volume)
+            self.set_squelch(snap.squelch)
+            self.set_backlight(snap.backlight)
+            self.set_contrast(snap.contrast)
+            self.set_charge_time(snap.charge_time)
+            self.set_keypad(snap.keypad)
+            self.set_priority(snap.priority)
+            self.set_weather_alert(snap.weather_alert)
+            self.set_search_settings(snap.search_settings)
+            self.set_close_call(snap.close_call)
+            self.set_channel_group(snap.channel_group)
+            self.set_service_search_group(snap.service_search_group)
+            self.set_custom_search_group(snap.custom_search_group)
+            for sr in snap.custom_search_ranges:
+                self.set_custom_search_range(sr)
         if snap.channels is not None:
             self.upload_channels(
                 snap.channels, skip_empty=False, progress_callback=progress_callback
@@ -433,77 +475,64 @@ class Scanner:
 
     def get_backlight(self) -> BacklightMode:
         """BLT — Get backlight mode."""
-        self._ensure_program_mode()
-        fields = self._execute("BLT")
+        fields = self._program_execute("BLT")
         return BacklightMode(fields[0])
 
     def set_backlight(self, mode: BacklightMode) -> None:
         """BLT,mode — Set backlight mode."""
-        self._ensure_program_mode()
-        self._execute("BLT", [mode.value])
+        self._program_execute("BLT", [mode.value])
 
     def get_charge_time(self) -> int:
         """BSV — Get battery charge time in hours (1-16)."""
-        self._ensure_program_mode()
-        fields = self._execute("BSV")
+        fields = self._program_execute("BSV")
         return int(_first(fields, "BSV"))
 
     def set_charge_time(self, hours: int) -> None:
         """BSV,hours — Set battery charge time (1-16)."""
         validate_charge_time(hours)
-        self._ensure_program_mode()
-        self._execute("BSV", [str(hours)])
+        self._program_execute("BSV", [str(hours)])
 
     def clear_all_memory(self) -> None:
         """CLR — Clear all channels in memory."""
-        self._ensure_program_mode()
-        self._execute("CLR")
+        self._program_execute("CLR")
 
     def get_keypad(self) -> KeypadSettings:
         """KBP — Get keypad lock and beep settings."""
-        self._ensure_program_mode()
-        fields = self._execute("KBP")
+        fields = self._program_execute("KBP")
         return KeypadSettings.from_wire_fields(fields)
 
     def set_keypad(self, settings: KeypadSettings) -> None:
         """KBP,lock,beep — Set keypad settings."""
-        self._ensure_program_mode()
-        self._execute("KBP", settings.to_wire_params())
+        self._program_execute("KBP", settings.to_wire_params())
 
     def get_priority(self) -> PriorityMode:
         """PRI — Get priority mode."""
-        self._ensure_program_mode()
-        fields = self._execute("PRI")
+        fields = self._program_execute("PRI")
         return PriorityMode(int(_first(fields, "PRI")))
 
     def set_priority(self, mode: PriorityMode) -> None:
         """PRI,mode — Set priority mode."""
-        self._ensure_program_mode()
-        self._execute("PRI", [str(mode.value)])
+        self._program_execute("PRI", [str(mode.value)])
 
     def get_channel_group(self) -> ScannerGroup:
         """SCG — Get channel group enable/disable bitmask."""
-        self._ensure_program_mode()
-        fields = self._execute("SCG")
+        fields = self._program_execute("SCG")
         return ScannerGroup.from_wire(_first(fields, "SCG"))
 
     def set_channel_group(self, group: ScannerGroup) -> None:
         """SCG,bitmask — Set channel group enable/disable."""
         validate_group_bitmask(group.groups)
-        self._ensure_program_mode()
-        self._execute("SCG", [group.to_wire()])
+        self._program_execute("SCG", [group.to_wire()])
 
     def delete_channel(self, index: int) -> None:
         """DCH,index — Delete a channel."""
         validate_channel_index(index)
-        self._ensure_program_mode()
-        self._execute("DCH", [str(index)])
+        self._program_execute("DCH", [str(index)])
 
     def get_channel(self, index: int) -> Channel:
         """CIN,index — Get channel settings."""
         validate_channel_index(index)
-        self._ensure_program_mode()
-        fields = self._execute("CIN", [str(index)])
+        fields = self._program_execute("CIN", [str(index)])
         return Channel.from_wire_fields(fields)
 
     def set_channel(self, channel: Channel) -> None:
@@ -513,20 +542,17 @@ class Scanner:
             validate_frequency_range(channel.frequency.raw)
             validate_channel_name(channel.name)
             validate_delay(channel.delay)
-        self._ensure_program_mode()
-        self._execute("CIN", channel.to_wire_params())
+        self._program_execute("CIN", channel.to_wire_params())
 
     def get_search_settings(self) -> SearchSettings:
         """SCO — Get search/close call settings."""
-        self._ensure_program_mode()
-        fields = self._execute("SCO")
+        fields = self._program_execute("SCO")
         return SearchSettings.from_wire_fields(fields)
 
     def set_search_settings(self, settings: SearchSettings) -> None:
         """SCO,delay,direction — Set search settings."""
         validate_delay(settings.delay)
-        self._ensure_program_mode()
-        self._execute("SCO", settings.to_wire_params())
+        self._program_execute("SCO", settings.to_wire_params())
 
     _MAX_LOCKOUT_FREQS = 10
 
@@ -547,85 +573,71 @@ class Scanner:
     def lock_frequency(self, freq: Frequency) -> None:
         """LOF,freq — Add a frequency to the global lockout list."""
         validate_frequency_range(freq.raw)
-        self._ensure_program_mode()
-        self._execute("LOF", [freq.wire_format])
+        self._program_execute("LOF", [freq.wire_format])
 
     def unlock_frequency(self, freq: Frequency) -> None:
         """ULF,freq — Remove a frequency from the global lockout list."""
         validate_frequency_range(freq.raw)
-        self._ensure_program_mode()
-        self._execute("ULF", [freq.wire_format])
+        self._program_execute("ULF", [freq.wire_format])
 
     def get_close_call(self) -> CloseCallSettings:
         """CLC — Get Close Call settings."""
-        self._ensure_program_mode()
-        fields = self._execute("CLC")
+        fields = self._program_execute("CLC")
         return CloseCallSettings.from_wire_fields(fields)
 
     def set_close_call(self, settings: CloseCallSettings) -> None:
         """CLC,params... — Set Close Call settings."""
-        self._ensure_program_mode()
-        self._execute("CLC", settings.to_wire_params())
+        self._program_execute("CLC", settings.to_wire_params())
 
     def get_service_search_group(self) -> ServiceSearchGroup:
         """SSG — Get service search group bitmask."""
-        self._ensure_program_mode()
-        fields = self._execute("SSG")
+        fields = self._program_execute("SSG")
         return ServiceSearchGroup.from_wire(_first(fields, "SSG"))
 
     def set_service_search_group(self, group: ServiceSearchGroup) -> None:
         """SSG,bitmask — Set service search group."""
         validate_group_bitmask(group.groups)
-        self._ensure_program_mode()
-        self._execute("SSG", [group.to_wire()])
+        self._program_execute("SSG", [group.to_wire()])
 
     def get_custom_search_group(self) -> CustomSearchGroup:
         """CSG — Get custom search group bitmask."""
-        self._ensure_program_mode()
-        fields = self._execute("CSG")
+        fields = self._program_execute("CSG")
         return CustomSearchGroup.from_wire(_first(fields, "CSG"))
 
     def set_custom_search_group(self, group: CustomSearchGroup) -> None:
         """CSG,bitmask — Set custom search group."""
         validate_group_bitmask(group.groups)
-        self._ensure_program_mode()
-        self._execute("CSG", [group.to_wire()])
+        self._program_execute("CSG", [group.to_wire()])
 
     def get_custom_search_range(self, index: int) -> CustomSearchRange:
         """CSP,index — Get custom search range."""
         validate_custom_search_index(index)
-        self._ensure_program_mode()
-        fields = self._execute("CSP", [str(index)])
+        fields = self._program_execute("CSP", [str(index)])
         return CustomSearchRange.from_wire_fields(fields)
 
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
         validate_custom_search_index(search_range.index)
-        self._ensure_program_mode()
-        self._execute("CSP", search_range.to_wire_params())
+        self._program_execute("CSP", search_range.to_wire_params())
 
     def get_weather_alert(self) -> bool:
         """WXS — Get weather alert priority setting."""
-        self._ensure_program_mode()
-        fields = self._execute("WXS")
+        fields = self._program_execute("WXS")
         return fields[0] == "1"
 
     def set_weather_alert(self, enabled: bool) -> None:
         """WXS,flag — Set weather alert priority."""
-        self._ensure_program_mode()
-        self._execute("WXS", ["1" if enabled else "0"])
+        self._program_execute("WXS", ["1" if enabled else "0"])
 
     def get_contrast(self) -> int:
         """CNT — Get display contrast (1-15)."""
-        self._ensure_program_mode()
-        fields = self._execute("CNT")
+        fields = self._program_execute("CNT")
         return int(_first(fields, "CNT"))
 
     def set_contrast(self, level: int) -> None:
         """CNT,level — Set display contrast (1-15)."""
         validate_contrast(level)
-        self._ensure_program_mode()
-        self._execute("CNT", [str(level)])
+        self._program_execute("CNT", [str(level)])
 
     # --- Bulk operations ---
 

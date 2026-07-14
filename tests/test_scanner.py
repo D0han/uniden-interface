@@ -1,6 +1,9 @@
 """Full command tests via mock, bulk operations, and lifecycle."""
 
 import json
+import threading
+import time
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -127,6 +130,134 @@ class TestProgramMode:
         scanner.get_backlight()
         sent = mock_transport.get_sent()
         assert sent.count("PRG") == 1
+
+    def test_nested_program_mode_sends_one_prg_one_epg(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            with scanner.program_mode():
+                assert scanner._in_program_mode
+            # Inner exit was a no-op — outer context is still active.
+            assert scanner._in_program_mode
+        assert not scanner._in_program_mode
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+        assert sent.count("EPG") == 1
+
+    def test_public_exit_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("EPG,OK")
+        scanner.exit_program_mode()
+        assert not scanner._in_program_mode
+        assert "EPG" in mock_transport.get_sent()
+
+    def test_public_exit_program_mode_noop_when_not_in_prg(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        scanner.exit_program_mode()  # must not raise or send anything
+        assert mock_transport.get_sent() == []
+
+
+class TestProgramModeConcurrency:
+    def test_concurrent_getters_send_single_prg(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+    ) -> None:
+        """Two threads racing a program-mode getter must send exactly one PRG.
+
+        The check-and-set in _enter_program_mode is lock-atomic, so the
+        second thread blocks on the RLock until the first thread has
+        finished entering program mode, then observes the flag already set
+        and skips PRG entirely.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.read_gate = threading.Event()
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("BLT,AO")
+        mock_transport.queue_response("BLT,AO")
+
+        results: list[BacklightMode] = []
+        errors: list[BaseException] = []
+
+        def call() -> None:
+            try:
+                results.append(scanner.get_backlight())
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        t1 = threading.Thread(target=call)
+        t1.start()
+        assert wait_until(lambda: mock_transport.read_started.is_set(), timeout=2.0)
+
+        t2 = threading.Thread(target=call)
+        t2.start()
+        time.sleep(0.05)  # give t2 a chance to block on the RLock
+        assert not scanner._in_program_mode  # t1 still mid-PRG, flag not yet set
+
+        mock_transport.read_gate.set()
+        t1.join(timeout=2.0)
+        t2.join(timeout=2.0)
+
+        assert errors == []
+        assert len(results) == 2
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+
+    def test_ensure_then_execute_is_atomic_against_concurrent_exit(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+    ) -> None:
+        """A second thread's program_mode() exit cannot interleave between
+
+        one thread's _ensure_program_mode() and its paired _execute() — the
+        _program_execute() helper holds the lock across both, so BLT is
+        guaranteed to complete (still inside program mode) before EPG is
+        ever sent.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.reset()
+
+        mock_transport.read_gate = threading.Event()
+        mock_transport.queue_response("BLT,AO")
+        mock_transport.queue_response("EPG,OK")
+
+        results: list[BacklightMode] = []
+        errors: list[BaseException] = []
+
+        def getter() -> None:
+            try:
+                results.append(scanner.get_backlight())
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        t_get = threading.Thread(target=getter)
+        t_get.start()
+        assert wait_until(lambda: mock_transport.read_started.is_set(), timeout=2.0)
+
+        t_exit = threading.Thread(target=scanner._exit_program_mode)
+        t_exit.start()
+        time.sleep(0.05)  # t_exit should be blocked on the RLock behind t_get
+        assert "EPG" not in mock_transport.get_sent()
+
+        mock_transport.read_gate.set()
+        t_get.join(timeout=2.0)
+        t_exit.join(timeout=2.0)
+
+        assert errors == []
+        assert results == [BacklightMode.ALWAYS_OFF]
+        # BLT must complete in full before EPG is ever sent.
+        assert mock_transport.get_sent() == ["BLT", "EPG"]
 
 
 # --- Non-program-mode commands ---

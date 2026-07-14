@@ -297,9 +297,9 @@ class TestRawAccess:
 class TestSnapshotRestore:
     def _queue_snapshot_responses(self, mock: MockTransport) -> None:
         """Queue responses for a full snapshot (no channels)."""
+        mock.queue_response("PRG,OK")  # snapshot() enters program mode up front
         mock.queue_response("VOL,8")  # volume
         mock.queue_response("SQL,3")  # squelch
-        mock.queue_response("PRG,OK")  # enter program mode
         mock.queue_response("BLT,AO")  # backlight
         mock.queue_response("CNT,8")  # contrast
         mock.queue_response("BSV,14")  # charge time
@@ -313,12 +313,13 @@ class TestSnapshotRestore:
         mock.queue_response("CSG,1111111111")  # custom search group
         for _ in range(10):
             mock.queue_response("CSP,1,00250000,00512000")  # custom search range
+        mock.queue_response("EPG,OK")  # snapshot() exits program mode on exit
 
     def _queue_restore_responses(self, mock: MockTransport) -> None:
         """Queue responses for a full restore (no channels)."""
+        mock.queue_response("PRG,OK")  # restore() re-enters program mode up front
         mock.queue_response("VOL,OK")  # set volume
         mock.queue_response("SQL,OK")  # set squelch
-        # Already in program mode from snapshot
         mock.queue_response("BLT,OK")  # set backlight
         mock.queue_response("CNT,OK")  # set contrast
         mock.queue_response("BSV,OK")  # set charge time
@@ -332,6 +333,7 @@ class TestSnapshotRestore:
         mock.queue_response("CSG,OK")  # set custom search group
         for _ in range(10):
             mock.queue_response("CSP,OK")  # set custom search range
+        mock.queue_response("EPG,OK")  # restore() exits program mode on exit
 
     def test_snapshot_captures_state(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         self._queue_snapshot_responses(mock_transport)
@@ -362,6 +364,24 @@ class TestSnapshotRestore:
         # Should have both get and set commands
         vol_cmds = [c for c in sent if "VOL" in c]
         assert len(vol_cmds) >= 2  # get + set
+
+    def test_snapshot_exits_program_mode_afterward(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        self._queue_snapshot_responses(mock_transport)
+        scanner.snapshot()
+        assert not scanner._in_program_mode
+        sent = mock_transport.get_sent()
+        assert sent[0] == "PRG"
+        assert sent[-1] == "EPG"
+
+    def test_monitoring_session_exits_program_mode_before_yielding(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        self._queue_snapshot_responses(mock_transport)
+        self._queue_restore_responses(mock_transport)
+        with scanner.monitoring_session():
+            assert not scanner._in_program_mode
 
 
 # ---------------------------------------------------------------------------
