@@ -10,7 +10,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, TypeVar
 
 from uniden_scanner.chirp import import_chirp_csv
 from uniden_scanner.ctcss_dcs import display_to_wire_code
@@ -62,6 +62,8 @@ PROBE_BAUDRATES = (115200, 57600, 38400, 19200, 9600, 4800)
 PROBE_TIMEOUT = 0.5
 
 _log = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 def _first(fields: list[str], cmd: str) -> str:
@@ -141,7 +143,7 @@ class Scanner:
             if self._transport.is_open:
                 self._transport.close()
 
-    def _with_connection_lost(self, action: Callable[[], list[str]]) -> list[str]:
+    def _with_connection_lost(self, action: Callable[[], _T]) -> _T:
         """Run *action* under the lock, deferring on_connection_lost until after release.
 
         Firing the callback after the lock is released avoids stalling other
@@ -347,10 +349,13 @@ class Scanner:
             encoded = data.encode("ascii")
         except UnicodeEncodeError as exc:
             raise ValidationError(f"send_raw payload contains non-ASCII characters: {exc}") from exc
-        with self._lock:
+
+        def _op() -> str:
             self._transport.write(encoded)
             raw = self._transport.read_until(b"\r")
             return raw.decode("ascii").strip()
+
+        return self._with_connection_lost(_op)
 
     # --- Snapshot / restore ---
 

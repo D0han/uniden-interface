@@ -826,6 +826,16 @@ class TestConnectionLostCallback:
             scanner.get_model()
         callback.assert_not_called()
 
+    def test_send_raw_fires_once_after_lock_release(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+        seen: list[BaseException] = []
+        scanner.on_connection_lost = seen.append
+        with pytest.raises(ConnectionLostError):
+            scanner.send_raw("MDL\r")
+        assert len(seen) == 1
+
 
 class TestRawAccessValidation:
     """v1.1.1 security-hardening validation for execute_raw/send_raw (scanner.py:310-342)."""
