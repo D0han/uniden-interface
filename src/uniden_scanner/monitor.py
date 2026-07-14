@@ -253,6 +253,8 @@ class ScannerMonitor:
         start_tx: TransmissionEvent | None = None
         end_cb: Callable[[TransmissionEvent], None] | None = None
         end_tx: TransmissionEvent | None = None
+        hop_end_cb: Callable[[TransmissionEvent], None] | None = None
+        hop_end_tx: TransmissionEvent | None = None
 
         with self._lock:
             # Transmission started
@@ -262,11 +264,24 @@ class ScannerMonitor:
                 if rssi is not None:
                     self._rssi_samples.append(rssi)
 
-            # Transmission continues
+            # Transmission continues, or hops to a different frequency/channel
             elif now_receiving and self._current_tx is not None:
-                self._debounce_since = None
-                if rssi is not None:
-                    self._rssi_samples.append(rssi)
+                if (
+                    status.frequency.raw != self._current_tx.frequency.raw
+                    or status.channel_number != self._current_tx.channel_number
+                ):
+                    # Squelch reopened on a different frequency/channel within the same
+                    # poll interval — finalize the old transmission and start a new one
+                    # rather than merging them into one event.
+                    hop_end_tx, hop_end_cb = self._finalize_transmission()
+                    self._debounce_since = None
+                    start_tx, start_cb = self._start_transmission(status)
+                    if rssi is not None:
+                        self._rssi_samples.append(rssi)
+                else:
+                    self._debounce_since = None
+                    if rssi is not None:
+                        self._rssi_samples.append(rssi)
 
             # Squelch just closed — start debounce
             elif not now_receiving and self._current_tx is not None:
@@ -278,9 +293,13 @@ class ScannerMonitor:
                 else:
                     end_tx, end_cb = self._finalize_transmission()
 
-        # Fire callbacks after releasing the lock to prevent deadlocks
+        # Fire callbacks after releasing the lock to prevent deadlocks.
+        # On a frequency/channel hop, the old transmission's end callback must
+        # fire before the new transmission's start callback.
         if status_cb is not None:
             self._safe_callback(status_cb, status)
+        if hop_end_cb is not None and hop_end_tx is not None:
+            self._safe_callback(hop_end_cb, hop_end_tx)
         if start_cb is not None and start_tx is not None:
             self._safe_callback(start_cb, start_tx)
         if end_cb is not None and end_tx is not None:

@@ -706,6 +706,78 @@ class TestScannerMonitor:
         assert 1553125 in freqs
         assert 4620000 in freqs
 
+    def test_frequency_hop_while_receiving_produces_two_events(
+        self, mock_transport: MockTransport
+    ) -> None:
+        """Squelch reopening on a different frequency (no gap) is a new
+        transmission, not a continuation of the old one."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        events: list[tuple[str, TransmissionEvent]] = []
+
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        # TX on freq A, still receiving when it hops straight to freq B
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="4620000", mod="NFM", sql="1", name="CH2", chan="2")
+            )
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda e: events.append(("start", e))
+        monitor.on_transmission_end = lambda e: events.append(("end", e))
+        monitor.start()
+        time.sleep(0.3)
+        monitor.stop()
+
+        starts = [e for kind, e in events if kind == "start"]
+        ends = [e for kind, e in events if kind == "end"]
+        assert len(starts) == 2
+        assert len(ends) == 2
+        assert starts[0].frequency.raw == 1553125
+        assert starts[0].channel_number == 1
+        assert starts[1].frequency.raw == 4620000
+        assert starts[1].channel_number == 2
+        # The old (freq A) transmission must be finalized before the new one starts.
+        assert ends[0].frequency.raw == 1553125
+        end_a_index = events.index(("end", ends[0]))
+        start_b_index = events.index(("start", starts[1]))
+        assert end_a_index < start_b_index
+
+    def test_same_frequency_continuation_produces_one_event(
+        self, mock_transport: MockTransport
+    ) -> None:
+        """Regression: reception on the same frequency/channel throughout
+        must still be treated as a single continuous transmission."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        started: list[TransmissionEvent] = []
+        ended: list[TransmissionEvent] = []
+
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(15):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())  # scanning again
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda e: started.append(e)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        time.sleep(0.3)
+        monitor.stop()
+
+        assert len(started) == 1
+        assert len(ended) == 1
+        assert started[0].frequency.raw == 1553125
+
     def test_signal_strength_tracking(self, mock_transport: MockTransport) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
