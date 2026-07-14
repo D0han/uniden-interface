@@ -627,6 +627,48 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         assert monitor.current_transmission is None
 
+    def test_current_transmission_returns_independent_snapshot(
+        self, mock_transport: MockTransport
+    ) -> None:
+        """current_transmission must not hand out the live, still-mutating object."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(20):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())  # back to scanning
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        try:
+            for _ in range(200):
+                if monitor.current_transmission is not None:
+                    break
+                time.sleep(0.005)
+            snapshot_a = monitor.current_transmission
+            snapshot_b = monitor.current_transmission
+            assert snapshot_a is not None
+            assert snapshot_b is not None
+            assert snapshot_a is not snapshot_b  # distinct objects
+            assert snapshot_a == snapshot_b  # equal fields at this instant
+
+            for _ in range(200):
+                if monitor.current_transmission is None:
+                    break
+                time.sleep(0.005)
+        finally:
+            monitor.stop()
+
+        # The earlier snapshot must remain untouched by the monitor's later
+        # finalize-in-place mutation of the real TransmissionEvent.
+        assert snapshot_a.ended_at is None
+        assert snapshot_a.duration_seconds == 0.0
+        assert snapshot_a.is_active
+
     def test_multiple_transmissions(self, mock_transport: MockTransport) -> None:
         """Detects separate transmissions on different frequencies."""
         mock_transport.open()

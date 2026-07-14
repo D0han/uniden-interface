@@ -43,7 +43,13 @@ class MonitorConfig:
 
 @dataclass
 class TransmissionEvent:
-    """Complete record of a detected transmission."""
+    """Complete record of a detected transmission.
+
+    Instances returned by :attr:`ScannerMonitor.current_transmission` are
+    point-in-time snapshots — do not retain and re-read one expecting it to
+    reflect later state. (The instance passed to ``on_transmission_end`` is
+    already final when delivered and needs no such caveat.)
+    """
 
     started_at: datetime
     ended_at: datetime | None = None
@@ -159,9 +165,13 @@ class ScannerMonitor:
 
     @property
     def current_transmission(self) -> TransmissionEvent | None:
-        """The in-progress transmission event, or None."""
+        """The in-progress transmission event, or None.
+
+        Returns a point-in-time snapshot (see :class:`TransmissionEvent`),
+        not the live object the monitor thread continues to mutate.
+        """
         with self._lock:
-            return self._current_tx
+            return dataclasses.replace(self._current_tx) if self._current_tx is not None else None
 
     # --- Internal polling loop ---
 
