@@ -1037,7 +1037,7 @@ class TestImportExport:
     def test_csv_import_mhz_preferred_over_raw(self, scanner: Scanner) -> None:
         csv_text = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
-            "1,FRS1,446.00625,wrong,FM,0,2,False,False\n"
+            "1,FRS1,446.0062,wrong,FM,0,2,False,False\n"
         )
         channels = scanner.import_channels_csv(csv_text)
         assert channels[0].frequency.raw == 4460062
@@ -1070,6 +1070,17 @@ class TestImportExport:
         csv_text = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
             "1,Test,155.3125,,FM,999,2,False,False\n"
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
+    def test_csv_import_rejects_non_finite_frequency(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,Infinity,,FM,0,2,False,False\n"
         )
         with pytest.raises(ValidationError):
             scanner.import_channels_csv(csv_text)
@@ -1166,6 +1177,7 @@ class TestAutoConnect:
         assert mock_cls.call_count == 2
         assert mock_cls.call_args_list[0][0] == ("/dev/test", 115200, 0.5)
         assert mock_cls.call_args_list[1][0] == ("/dev/test", 115200, 2.0)
+        mock_probe_transport.close.assert_called_once()
 
     @patch("uniden_scanner.scanner.SerialTransport")
     def test_auto_connect_falls_through_to_lower_rate(self, mock_cls: MagicMock) -> None:
@@ -1203,6 +1215,26 @@ class TestAutoConnect:
 
         assert scanner is not None
         assert mock_cls.call_count == 6  # 5 probes + 1 final
+        assert probe_fail.close.call_count == 4
+        probe_success.close.assert_called_once()
+
+    @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_closes_transport_on_unexpected_exception(
+        self, mock_cls: MagicMock
+    ) -> None:
+        """Any exception during a probe (not just the caught tuple) must still close the port."""
+        mock_probe_transport = MagicMock()
+        mock_cls.return_value = mock_probe_transport
+
+        mock_protocol = MagicMock()
+        mock_protocol.execute.side_effect = RuntimeError("unexpected")
+        with (
+            patch("uniden_scanner.scanner.ProtocolHandler", return_value=mock_protocol),
+            pytest.raises(RuntimeError, match="unexpected"),
+        ):
+            Scanner.auto_connect("/dev/test")
+
+        mock_probe_transport.close.assert_called_once()
 
     @patch("uniden_scanner.scanner.SerialTransport")
     def test_auto_connect_raises_when_all_fail(self, mock_cls: MagicMock) -> None:

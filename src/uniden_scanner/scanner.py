@@ -106,11 +106,11 @@ class Scanner:
             try:
                 ProtocolHandler(transport).execute("MDL")
             except (TransportError, CommandError, CommandNotAvailableError):
-                transport.close()
                 continue
             else:
-                transport.close()
                 return cls.connect(port, baudrate, timeout)
+            finally:
+                transport.close()
         rates = ", ".join(str(r) for r in PROBE_BAUDRATES)
         raise TransportError(f"Could not auto-detect baudrate on {port} (tried {rates})")
 

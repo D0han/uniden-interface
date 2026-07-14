@@ -43,6 +43,22 @@ class TestFrequency:
         f = Frequency.from_mhz(Decimal("462.5625"))
         assert f.raw == 4625625
 
+    def test_from_mhz_rejects_infinity(self) -> None:
+        with pytest.raises(ValueError, match="finite"):
+            Frequency.from_mhz(Decimal("Infinity"))
+
+    def test_from_mhz_rejects_nan(self) -> None:
+        with pytest.raises(ValueError, match="finite"):
+            Frequency.from_mhz(Decimal("NaN"))
+
+    def test_from_mhz_rejects_over_precise_input(self) -> None:
+        with pytest.raises(ValueError, match="decimal places"):
+            Frequency.from_mhz("155.31255")
+
+    def test_from_mhz_accepts_exactly_four_decimal_places(self) -> None:
+        f = Frequency.from_mhz("155.3125")
+        assert f.raw == 1553125
+
     def test_wire_format_zero_padded(self) -> None:
         f = Frequency(raw=1553125)
         assert f.wire_format == "01553125"

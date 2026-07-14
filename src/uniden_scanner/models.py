@@ -67,8 +67,12 @@ class Frequency:
     def from_mhz(cls, mhz: str | Decimal) -> Frequency:
         """Create from a MHz string or Decimal (e.g. '155.3125')."""
         d = Decimal(str(mhz))
-        raw = int(d * 10000)
-        return cls(raw=raw)
+        if not d.is_finite():
+            raise ValueError(f"Frequency must be a finite number, got {mhz!r}")
+        scaled = d * 10000
+        if scaled != scaled.to_integral_value():
+            raise ValueError(f"Frequency must have at most 4 decimal places, got {mhz!r}")
+        return cls(raw=int(scaled))
 
     @property
     def mhz(self) -> Decimal:
