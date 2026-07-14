@@ -383,6 +383,56 @@ class TestSnapshotRestore:
         with scanner.monitoring_session():
             assert not scanner._in_program_mode
 
+    def test_body_exception_preserved_when_restore_also_fails(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The body's original exception must win over a restore failure during unwind."""
+        self._queue_snapshot_responses(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("disconnected"))
+        mock_transport.queue_error(ConnectionLostError("restore also failed"))
+
+        with (
+            caplog.at_level(logging.WARNING, logger="uniden_scanner.scanner"),
+            pytest.raises(ConnectionLostError, match="disconnected"),
+            scanner.monitoring_session(),
+        ):
+            scanner.get_model()
+
+        assert any(
+            "restore also failed" in rec.message and "State restore failed" in rec.message
+            for rec in caplog.records
+        )
+
+    def test_clean_exit_restore_failure_propagates(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """With no body exception, a restore failure is a normal (unhandled) error."""
+        self._queue_snapshot_responses(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("restore failed"))
+
+        with (
+            pytest.raises(ConnectionLostError, match="restore failed"),
+            scanner.monitoring_session(),
+        ):
+            pass
+
+    def test_body_exception_propagates_when_restore_succeeds(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Regression: the original error path still works when restore succeeds."""
+        self._queue_snapshot_responses(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("disconnected"))
+        self._queue_restore_responses(mock_transport)
+
+        with (
+            pytest.raises(ConnectionLostError, match="disconnected"),
+            scanner.monitoring_session(),
+        ):
+            scanner.get_model()
+
 
 # ---------------------------------------------------------------------------
 # TransmissionEvent

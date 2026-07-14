@@ -468,7 +468,13 @@ class Scanner:
         snap = self.snapshot(include_channels=include_channels)
         try:
             yield self
-        finally:
+        except BaseException:
+            try:
+                self.restore(snap)
+            except Exception as restore_exc:
+                _log.warning("State restore failed during error unwind: %s", restore_exc)
+            raise
+        else:
             self.restore(snap)
 
     # --- Program-mode commands ---
