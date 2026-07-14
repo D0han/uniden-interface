@@ -102,8 +102,10 @@ class ScannerMonitor:
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return
-            self._stop_event.clear()
-            self._thread = threading.Thread(target=self._run, name="uniden-monitor", daemon=True)
+            self._stop_event = threading.Event()
+            self._thread = threading.Thread(
+                target=self._run, args=(self._stop_event,), name="uniden-monitor", daemon=True
+            )
             self._thread.start()
 
     def stop(self) -> None:
@@ -111,9 +113,17 @@ class ScannerMonitor:
         self._stop_event.set()
         with self._lock:
             thread = self._thread
-        if thread is not None:
-            thread.join(timeout=5.0)
-            with self._lock:
+        if thread is None:
+            return
+        if thread is threading.current_thread():
+            # Called from within a monitor callback running on this thread;
+            # joining ourselves would deadlock/raise RuntimeError.
+            return
+        thread.join(timeout=5.0)
+        with self._lock:
+            if thread.is_alive():
+                _log.warning("Monitor thread did not stop within 5s; leaving it referenced")
+            elif self._thread is thread:
                 self._thread = None
 
     def __enter__(self) -> ScannerMonitor:
@@ -148,9 +158,9 @@ class ScannerMonitor:
 
     # --- Internal polling loop ---
 
-    def _run(self) -> None:
+    def _run(self, stop_event: threading.Event) -> None:
         consecutive_timeouts = 0
-        while not self._stop_event.is_set():
+        while not stop_event.is_set():
             try:
                 status = self._scanner.get_status()
                 rssi: int | None = None
@@ -163,14 +173,14 @@ class ScannerMonitor:
                 _log.warning("Monitor poll timed out (%d consecutive)", consecutive_timeouts)
                 if consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS:
                     break
-                self._stop_event.wait(self._config.poll_interval)
+                stop_event.wait(self._config.poll_interval)
                 continue
             except TransportError:
                 # Connection lost (GLG or PWR) — stop cleanly rather than crash the thread
                 break
             except Exception:
                 _log.exception("Unexpected error in monitor poll cycle; skipping")
-                self._stop_event.wait(self._config.poll_interval)
+                stop_event.wait(self._config.poll_interval)
                 continue
 
             consecutive_timeouts = 0
@@ -182,7 +192,7 @@ class ScannerMonitor:
                 self._last_status = status
 
             self._process_status(status, prev, rssi)
-            self._stop_event.wait(self._config.poll_interval)
+            stop_event.wait(self._config.poll_interval)
 
         # If we exit while a transmission is active, finalize it
         end_tx: TransmissionEvent | None = None
@@ -191,7 +201,16 @@ class ScannerMonitor:
             if self._current_tx is not None:
                 end_tx, end_cb = self._finalize_transmission()
         if end_cb is not None and end_tx is not None:
-            end_cb(end_tx)
+            self._safe_callback(end_cb, end_tx)
+
+    def _safe_callback(self, cb: Callable[..., None] | None, arg: object) -> None:
+        """Invoke a user callback, isolating the monitor thread from its exceptions."""
+        if cb is None:
+            return
+        try:
+            cb(arg)
+        except Exception:
+            _log.exception("Monitor callback raised; continuing")
 
     def _process_status(
         self,
@@ -237,11 +256,11 @@ class ScannerMonitor:
 
         # Fire callbacks after releasing the lock to prevent deadlocks
         if status_cb is not None:
-            status_cb(status)
+            self._safe_callback(status_cb, status)
         if start_cb is not None and start_tx is not None:
-            start_cb(start_tx)
+            self._safe_callback(start_cb, start_tx)
         if end_cb is not None and end_tx is not None:
-            end_cb(end_tx)
+            self._safe_callback(end_cb, end_tx)
 
     def _start_transmission(
         self, status: ScannerStatus

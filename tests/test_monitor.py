@@ -693,6 +693,111 @@ class TestScannerMonitor:
 
 
 # ---------------------------------------------------------------------------
+# Monitor thread robustness: join/zombie handling, fresh-Event start(),
+# callback isolation
+# ---------------------------------------------------------------------------
+
+
+class TestMonitorRobustness:
+    def test_stop_timeout_leaves_thread_referenced_and_prevents_immediate_respawn(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.read_gate = threading.Event()
+        mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        assert wait_until(lambda: mock_transport.read_started.is_set(), timeout=2.0)
+
+        stuck_thread = monitor._thread
+        assert stuck_thread is not None
+        # Fake the join hitting its 5s timeout without a real 5s sleep: the
+        # underlying thread is still genuinely blocked on the gated read.
+        monkeypatch.setattr(stuck_thread, "join", lambda timeout=None: None)
+
+        monitor.stop()
+        assert stuck_thread.is_alive()
+        assert monitor._thread is stuck_thread  # not nulled while still alive
+
+        # start() while the zombie is still alive must not spawn a second thread.
+        monitor.start()
+        assert monitor._thread is stuck_thread
+
+        # Release the gate so the zombie exits on its own — it kept its own
+        # already-set stop_event independent of any later start().
+        mock_transport.read_gate.set()
+        assert wait_until(lambda: not stuck_thread.is_alive(), timeout=2.0)
+
+        # A subsequent fresh start() now produces exactly one working poll loop.
+        mock_transport.read_gate = None
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+        monitor.start()
+        assert monitor._thread is not stuck_thread
+        sent_before = len(mock_transport.get_sent())
+        assert wait_until(lambda: len(mock_transport.get_sent()) > sent_before + 3, timeout=2.0)
+        monitor.stop()
+
+    def test_stop_from_within_callback_on_monitor_thread_does_not_raise(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        mock_transport.queue_response(_make_glg_response())  # squelch closes -> tx ends
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        errors: list[BaseException] = []
+
+        def on_end(evt: TransmissionEvent) -> None:
+            try:
+                monitor.stop()
+            except BaseException as e:  # pragma: no cover - would fail the test below
+                errors.append(e)
+
+        monitor.on_transmission_end = on_end
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+        assert errors == []
+
+    def test_callback_exception_does_not_kill_monitor(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response(_make_glg_response())
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        calls = {"n": 0}
+
+        def bad_cb(status: ScannerStatus) -> None:
+            calls["n"] += 1
+            raise RuntimeError("boom")
+
+        monitor.on_status_change = bad_cb
+        monitor.start()
+        assert wait_until(lambda: calls["n"] >= 2, timeout=2.0)
+        assert monitor.is_running
+        monitor.stop()
+
+
+# ---------------------------------------------------------------------------
 # Thread safety
 # ---------------------------------------------------------------------------
 
