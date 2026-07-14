@@ -499,6 +499,94 @@ class TestProgramCommands:
         freqs = scanner_in_prg.get_global_lockout_frequencies()
         assert freqs == []
 
+    def test_get_global_lockout_frequencies_drains_past_old_cap(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """15 entries must all come back — the old cap of 10 truncated at 11 reads."""
+        raws = [1500000 + i for i in range(15)]
+        for raw in raws:
+            mock_transport.queue_response(f"GLF,{raw:08d}")
+        mock_transport.queue_response("GLF,00000000")
+        freqs = scanner_in_prg.get_global_lockout_frequencies()
+        assert [f.raw for f in freqs] == raws
+
+    def test_get_global_lockout_frequencies_two_calls_return_same_full_list(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Proves the drain: two calls against identically-queued device state
+
+        return the SAME full list rather than the second resuming mid-stream
+        from wherever the first call's iterator was left.
+        """
+        raws = [1553125, 1540000, 1522500]
+        for _ in range(2):
+            for raw in raws:
+                mock_transport.queue_response(f"GLF,{raw:08d}")
+            mock_transport.queue_response("GLF,00000000")
+
+        first = scanner_in_prg.get_global_lockout_frequencies()
+        second = scanner_in_prg.get_global_lockout_frequencies()
+        assert [f.raw for f in first] == raws
+        assert [f.raw for f in second] == raws
+
+    def test_get_global_lockout_frequencies_concurrent_calls_do_not_interleave(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+    ) -> None:
+        """Two threads racing get_global_lockout_frequencies() must not interleave.
+
+        The whole drain loop holds self._lock, so the second caller's first
+        GLF read only happens after the first caller's entire drain (including
+        the sentinel read) completes.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.reset()
+
+        mock_transport.read_gate = threading.Event()
+        first_raws = [1553125, 1540000]
+        second_raws = [1600000]
+        for raw in first_raws:
+            mock_transport.queue_response(f"GLF,{raw:08d}")
+        mock_transport.queue_response("GLF,00000000")
+        for raw in second_raws:
+            mock_transport.queue_response(f"GLF,{raw:08d}")
+        mock_transport.queue_response("GLF,00000000")
+
+        results: list[list[Frequency]] = []
+        errors: list[BaseException] = []
+
+        def call() -> None:
+            try:
+                results.append(scanner.get_global_lockout_frequencies())
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        t1 = threading.Thread(target=call)
+        t1.start()
+        assert wait_until(lambda: mock_transport.read_started.is_set(), timeout=2.0)
+
+        t2 = threading.Thread(target=call)
+        t2.start()
+        time.sleep(0.05)  # give t2 a chance to block on the RLock
+        assert mock_transport.get_sent() == ["GLF"]  # t1 mid-drain, t2 not through yet
+
+        mock_transport.read_gate.set()
+        t1.join(timeout=2.0)
+        t2.join(timeout=2.0)
+
+        assert errors == []
+        assert len(results) == 2
+        # Lock serializes the two drains, so results are appended in call order.
+        assert [f.raw for f in results[0]] == first_raws
+        assert [f.raw for f in results[1]] == second_raws
+        sent = mock_transport.get_sent()
+        # t1's full drain (3 GLF reads incl. sentinel) precedes t2's first GLF read.
+        assert sent == ["GLF"] * 3 + ["GLF"] * 2
+
     def test_lock_frequency_validates(self, scanner_in_prg: Scanner) -> None:
         with pytest.raises(ValidationError):
             scanner_in_prg.lock_frequency(Frequency(raw=100000))  # below 25 MHz min

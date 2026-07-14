@@ -404,11 +404,13 @@ class Scanner:
         include_channels: bool = False,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> ScannerSnapshot:
-        """Capture a complete snapshot of all configurable scanner state.
+        """Capture a snapshot of configurable scanner state.
 
         When *include_channels* is True the 500-channel download is included
         (slow).  The optional *progress_callback* is forwarded to
-        ``download_all_channels``.
+        ``download_all_channels``. Global lockout frequencies (``GLF``) are
+        NOT captured or restored — use ``get_global_lockout_frequencies()``/
+        ``lock_frequency()``/``unlock_frequency()`` directly if needed.
         """
         with self.program_mode():
             snap = ScannerSnapshot(
@@ -560,21 +562,30 @@ class Scanner:
         validate_delay(settings.delay)
         self._program_execute("SCO", settings.to_wire_params())
 
-    _MAX_LOCKOUT_FREQS = 10
+    _MAX_LOCKOUT_FREQS = 200
 
     def get_global_lockout_frequencies(self) -> list[Frequency]:
-        """GLF — Get all global lockout frequencies (iterative)."""
-        self._ensure_program_mode()
-        frequencies: list[Frequency] = []
-        for _ in range(self._MAX_LOCKOUT_FREQS + 1):
-            fields = self._execute("GLF")
-            if not fields or fields[0] in ("", "00000000", "-1"):
-                break
-            raw = int(fields[0])
-            if raw <= 0:
-                break
-            frequencies.append(Frequency(raw=raw))
-        return frequencies
+        """GLF — Get all global lockout frequencies (iterative).
+
+        Holds ``self._lock`` across the entire drain so the multi-``GLF``
+        read is atomic against concurrent callers and reliably reaches the
+        sentinel every time, leaving the device's GLF cursor clean for the
+        next caller. ``_MAX_LOCKOUT_FREQS`` is the device's actual maximum
+        (200); the loop bound is a safety ceiling only — the sentinel
+        (empty/``-1``/``00000000``) is the expected normal stop condition.
+        """
+        with self._lock:
+            self._ensure_program_mode()
+            frequencies: list[Frequency] = []
+            for _ in range(self._MAX_LOCKOUT_FREQS + 1):
+                fields = self._execute("GLF")
+                if not fields or fields[0] in ("", "00000000", "-1"):
+                    break
+                raw = int(fields[0])
+                if raw <= 0:
+                    break
+                frequencies.append(Frequency(raw=raw))
+            return frequencies
 
     def lock_frequency(self, freq: Frequency) -> None:
         """LOF,freq — Add a frequency to the global lockout list."""
