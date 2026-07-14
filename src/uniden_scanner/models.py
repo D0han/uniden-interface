@@ -139,12 +139,11 @@ def _parse_bitmask(wire: str, length: int | None = None) -> list[bool]:
     """Parse a bitmask string like '1001100110' into a list of bools.
 
     If length is None, parses the full wire string (device-adaptive).
-    If length is given, requires at least that many chars and truncates.
+    If length is given, the wire string must be exactly that many chars.
     """
-    actual = length if length is not None else len(wire)
-    if len(wire) < actual:
-        raise ValueError(f"Expected bitmask of length {actual}, got {len(wire)}")
-    return [c == "1" for c in wire[:actual]]
+    if length is not None and len(wire) != length:
+        raise CommandError(f"Malformed bitmask response: expected {length} chars, got {wire!r}")
+    return [c == "1" for c in wire]
 
 
 def _format_bitmask(bits: list[bool]) -> str:
@@ -163,7 +162,7 @@ class ScannerGroup:
 
     @classmethod
     def from_wire(cls, wire: str) -> ScannerGroup:
-        return cls(groups=_parse_bitmask(wire))
+        return cls(groups=_parse_bitmask(wire, length=10))
 
 
 @dataclass
@@ -177,7 +176,7 @@ class ServiceSearchGroup:
 
     @classmethod
     def from_wire(cls, wire: str) -> ServiceSearchGroup:
-        return cls(groups=_parse_bitmask(wire))
+        return cls(groups=_parse_bitmask(wire, length=10))
 
 
 @dataclass
@@ -191,7 +190,7 @@ class CustomSearchGroup:
 
     @classmethod
     def from_wire(cls, wire: str) -> CustomSearchGroup:
-        return cls(groups=_parse_bitmask(wire))
+        return cls(groups=_parse_bitmask(wire, length=10))
 
 
 @dataclass

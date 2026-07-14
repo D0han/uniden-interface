@@ -102,6 +102,11 @@ class TestValidateChannelName:
         with pytest.raises(ValidationError, match="16"):
             validate_channel_name("A" * 17)
 
+    @pytest.mark.parametrize("bad_char", [",", "\r", "\n"])
+    def test_rejects_comma_and_line_endings(self, bad_char: str) -> None:
+        with pytest.raises(ValidationError, match="commas or line endings"):
+            validate_channel_name(f"FIRE{bad_char}CLR")
+
 
 class TestValidateFrequencyRange:
     def test_valid_bounds(self) -> None:
@@ -173,3 +178,23 @@ class TestValidateGroupBitmask:
     def test_all_disabled(self) -> None:
         with pytest.raises(ValidationError, match="enabled"):
             validate_group_bitmask([False] * 10)
+
+    def test_no_expected_len_allows_any_nonempty_length(self) -> None:
+        validate_group_bitmask([True] * 3)
+        validate_group_bitmask([True] * 20)
+
+    def test_expected_len_accepts_matching_length(self) -> None:
+        validate_group_bitmask([True] * 10, expected_len=10)
+        validate_group_bitmask([True] * 5, expected_len=5)
+
+    def test_expected_len_rejects_too_short(self) -> None:
+        with pytest.raises(ValidationError, match="exactly 10"):
+            validate_group_bitmask([True] * 9, expected_len=10)
+
+    def test_expected_len_rejects_too_long(self) -> None:
+        with pytest.raises(ValidationError, match="exactly 10"):
+            validate_group_bitmask([True] * 11, expected_len=10)
+
+    def test_expected_len_5_rejects_wrong_length(self) -> None:
+        with pytest.raises(ValidationError, match="exactly 5"):
+            validate_group_bitmask([True] * 4, expected_len=5)

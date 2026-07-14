@@ -581,6 +581,16 @@ class TestCloseCall:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "123"])
         assert result.exit_code != 0
 
+    def test_close_call_bands_wrong_length_too_short(self) -> None:
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "1010"])
+        assert result.exit_code != 0
+        assert "must be exactly 5 characters" in result.output
+
+    def test_close_call_bands_wrong_length_too_long(self) -> None:
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "101010"])
+        assert result.exit_code != 0
+        assert "must be exactly 5 characters" in result.output
+
 
 class TestChannelGroups:
     def test_channel_groups_help(self) -> None:
@@ -616,6 +626,22 @@ class TestChannelGroups:
     def test_channel_groups_all_zero(self) -> None:
         result = CliRunner().invoke(main, [*_T, "channel-groups", "0000000000"])
         assert result.exit_code != 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_mask_too_short(self, mock_connect: MagicMock) -> None:
+        mock_connect.return_value = _make_mock_scanner()
+
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "101010"])
+        assert result.exit_code != 0
+        assert "must be exactly 10 characters" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_mask_too_long(self, mock_connect: MagicMock) -> None:
+        mock_connect.return_value = _make_mock_scanner()
+
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "101010101010"])
+        assert result.exit_code != 0
+        assert "must be exactly 10 characters" in result.output
 
 
 class TestServiceGroups:

@@ -400,6 +400,11 @@ class TestProgramCommands:
         scanner_in_prg.set_channel_group(grp)
         assert "SCG,1100110011" in mock_transport.get_sent()
 
+    def test_set_channel_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
+        grp = ScannerGroup(groups=[True, False, True])
+        with pytest.raises(ValidationError, match="exactly 10"):
+            scanner_in_prg.set_channel_group(grp)
+
     def test_delete_channel(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("DCH,OK")
         scanner_in_prg.delete_channel(42)
@@ -668,6 +673,16 @@ class TestProgramCommands:
         scanner_in_prg.set_close_call(cc)
         assert "CLC,0,0,1,11111,0" in mock_transport.get_sent()
 
+    def test_set_close_call_wrong_length_bands_rejected(self, scanner_in_prg: Scanner) -> None:
+        cc = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=True,
+            bands=[True, True, True],
+        )
+        with pytest.raises(ValidationError, match="exactly 5"):
+            scanner_in_prg.set_close_call(cc)
+
     def test_get_service_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -685,6 +700,13 @@ class TestProgramCommands:
         )
         scanner_in_prg.set_service_search_group(ssg)
         assert "SSG,1010101010" in mock_transport.get_sent()
+
+    def test_set_service_search_group_wrong_length_rejected(
+        self, scanner_in_prg: Scanner
+    ) -> None:
+        ssg = ServiceSearchGroup(groups=[True] * 11)
+        with pytest.raises(ValidationError, match="exactly 10"):
+            scanner_in_prg.set_service_search_group(ssg)
 
     def test_get_custom_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -710,6 +732,13 @@ class TestProgramCommands:
         )
         scanner_in_prg.set_custom_search_group(csg)
         assert "CSG,1111100000" in mock_transport.get_sent()
+
+    def test_set_custom_search_group_wrong_length_rejected(
+        self, scanner_in_prg: Scanner
+    ) -> None:
+        csg = CustomSearchGroup(groups=[True])
+        with pytest.raises(ValidationError, match="exactly 10"):
+            scanner_in_prg.set_custom_search_group(csg)
 
     def test_get_custom_search_range(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport

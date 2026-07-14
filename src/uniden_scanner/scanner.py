@@ -531,7 +531,7 @@ class Scanner:
 
     def set_channel_group(self, group: ScannerGroup) -> None:
         """SCG,bitmask — Set channel group enable/disable."""
-        validate_group_bitmask(group.groups)
+        validate_group_bitmask(group.groups, expected_len=10)
         self._program_execute("SCG", [group.to_wire()])
 
     def delete_channel(self, index: int) -> None:
@@ -613,6 +613,7 @@ class Scanner:
 
     def set_close_call(self, settings: CloseCallSettings) -> None:
         """CLC,params... — Set Close Call settings."""
+        validate_group_bitmask(settings.bands, expected_len=5)
         self._program_execute("CLC", settings.to_wire_params())
 
     def get_service_search_group(self) -> ServiceSearchGroup:
@@ -622,7 +623,7 @@ class Scanner:
 
     def set_service_search_group(self, group: ServiceSearchGroup) -> None:
         """SSG,bitmask — Set service search group."""
-        validate_group_bitmask(group.groups)
+        validate_group_bitmask(group.groups, expected_len=10)
         self._program_execute("SSG", [group.to_wire()])
 
     def get_custom_search_group(self) -> CustomSearchGroup:
@@ -632,7 +633,7 @@ class Scanner:
 
     def set_custom_search_group(self, group: CustomSearchGroup) -> None:
         """CSG,bitmask — Set custom search group."""
-        validate_group_bitmask(group.groups)
+        validate_group_bitmask(group.groups, expected_len=10)
         self._program_execute("CSG", [group.to_wire()])
 
     def get_custom_search_range(self, index: int) -> CustomSearchRange:

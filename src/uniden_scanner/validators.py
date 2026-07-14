@@ -69,8 +69,12 @@ def validate_custom_search_index(index: int) -> None:
         raise ValidationError(f"Custom search index must be 1-10, got {index}")
 
 
-def validate_group_bitmask(bitmask: list[bool]) -> None:
+def validate_group_bitmask(bitmask: list[bool], expected_len: int | None = None) -> None:
     if not bitmask:
         raise ValidationError("Group bitmask must not be empty")
+    if expected_len is not None and len(bitmask) != expected_len:
+        raise ValidationError(
+            f"Group bitmask must be exactly {expected_len} elements, got {len(bitmask)}"
+        )
     if not any(bitmask):
         raise ValidationError("At least one group must be enabled")

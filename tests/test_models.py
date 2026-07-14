@@ -9,6 +9,7 @@ from uniden_scanner.models import (
     Channel,
     CloseCallMode,
     CloseCallSettings,
+    CustomSearchGroup,
     CustomSearchRange,
     Delay,
     Frequency,
@@ -143,6 +144,10 @@ class TestScannerGroup:
         restored = ScannerGroup.from_wire(g.to_wire())
         assert restored.groups == original
 
+    def test_from_wire_wrong_length_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            ScannerGroup.from_wire("110011")
+
 
 class TestServiceSearchGroup:
     def test_roundtrip(self) -> None:
@@ -150,6 +155,22 @@ class TestServiceSearchGroup:
         g = ServiceSearchGroup(groups=original)
         restored = ServiceSearchGroup.from_wire(g.to_wire())
         assert restored.groups == original
+
+    def test_from_wire_wrong_length_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            ServiceSearchGroup.from_wire("1010101010101")
+
+
+class TestCustomSearchGroup:
+    def test_roundtrip(self) -> None:
+        original = [True, True, True, True, True, False, False, False, False, False]
+        g = CustomSearchGroup(groups=original)
+        restored = CustomSearchGroup.from_wire(g.to_wire())
+        assert restored.groups == original
+
+    def test_from_wire_wrong_length_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            CustomSearchGroup.from_wire("11")
 
 
 class TestCloseCallSettings:

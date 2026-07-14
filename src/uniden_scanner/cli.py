@@ -52,9 +52,11 @@ _PRIORITY_NAMES: dict[str, PriorityMode] = {
 _PRIORITY_DISPLAY: dict[PriorityMode, str] = {v: k for k, v in _PRIORITY_NAMES.items()}
 
 
-def _parse_group_mask(mask: str) -> list[bool]:
+def _parse_group_mask(mask: str, expected_len: int = 10) -> list[bool]:
     if not mask or not all(c in "01" for c in mask):
         raise click.BadParameter("must be characters of 0 or 1 (e.g. '1111111111')")
+    if len(mask) != expected_len:
+        raise click.BadParameter(f"must be exactly {expected_len} characters, got {len(mask)}")
     bits = [c == "1" for c in mask]
     if not any(bits):
         raise click.BadParameter("at least one group must be enabled")
@@ -458,6 +460,10 @@ def close_call(
     if bands is not None and (not bands or not all(c in "01" for c in bands)):
         raise click.BadParameter(
             "must be characters of 0 or 1 (e.g. '11111')", param_hint="--bands"
+        )
+    if bands is not None and len(bands) != 5:
+        raise click.BadParameter(
+            f"must be exactly 5 characters, got {len(bands)}", param_hint="--bands"
         )
 
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
