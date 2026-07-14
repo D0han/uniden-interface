@@ -1119,6 +1119,36 @@ class TestImportExport:
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
 
+    def test_json_import_coerces_string_frequency_raw(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": 1, "name": "Test", "frequency_raw": "1553125", "ctcss_dcs": 0}]
+        )
+        channels = scanner.import_channels_json(json_text)
+        assert channels[0].frequency.raw == 1553125
+        assert mock_transport.get_sent() == []
+
+    def test_json_import_rejects_non_numeric_frequency_raw(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": 1, "name": "Test", "frequency_raw": "not-a-number", "ctcss_dcs": 0}]
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
+
+    def test_json_import_rejects_non_numeric_index(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": "not-a-number", "name": "Test", "frequency_raw": 1553125, "ctcss_dcs": 0}]
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
+
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,"

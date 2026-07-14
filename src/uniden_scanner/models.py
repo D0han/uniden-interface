@@ -301,14 +301,19 @@ def channel_to_dict(ch: Channel) -> dict[str, Any]:
 
 
 def channel_from_dict(d: dict[str, Any]) -> Channel:
-    """Create a Channel from a dict (as produced by channel_to_dict)."""
+    """Create a Channel from a dict (as produced by channel_to_dict).
+
+    Fields are coerced to their expected types here so a type mismatch (e.g. a
+    JSON string where an int is expected) raises cleanly at import time instead
+    of surfacing as a raw TypeError deep inside upload-time validation.
+    """
     return Channel(
-        index=d["index"],
+        index=int(d["index"]),
         name=d.get("name", ""),
-        frequency=Frequency(raw=d["frequency_raw"]),
+        frequency=Frequency(raw=int(d["frequency_raw"])),
         modulation=Modulation(d.get("modulation", "AUTO")),
-        ctcss_dcs=d.get("ctcss_dcs", 0),
-        delay=Delay(d.get("delay", 2)),
+        ctcss_dcs=int(d.get("ctcss_dcs", 0)),
+        delay=Delay(int(d.get("delay", 2))),
         lockout=d.get("lockout", False),
         priority=d.get("priority", False),
     )

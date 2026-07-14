@@ -303,6 +303,7 @@ class TestUploadJSON:
         """upload --format json calls import_channels_json (line 291)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_json.return_value = [MagicMock(), MagicMock()]
+        mock_scanner.upload_channels.return_value = 2
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
