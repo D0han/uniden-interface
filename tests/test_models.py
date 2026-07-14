@@ -2,6 +2,9 @@
 
 from decimal import Decimal
 
+import pytest
+
+from uniden_scanner.exceptions import CommandError
 from uniden_scanner.models import (
     Channel,
     CloseCallMode,
@@ -116,6 +119,10 @@ class TestChannel:
         params = ch.to_wire_params()
         assert params[2] == "00000000"
 
+    def test_from_wire_fields_too_short_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            Channel.from_wire_fields(["1", "Police", "01553125"])
+
 
 class TestScannerGroup:
     def test_default_all_enabled(self) -> None:
@@ -180,6 +187,10 @@ class TestCloseCallSettings:
         settings = CloseCallSettings.from_wire_fields(fields)
         assert settings.cc_override is False
 
+    def test_from_wire_fields_too_short_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            CloseCallSettings.from_wire_fields(["1", "0", "0"])
+
 
 class TestSearchSettings:
     def test_roundtrip(self) -> None:
@@ -188,6 +199,10 @@ class TestSearchSettings:
         restored = SearchSettings.from_wire_fields(fields)
         assert restored.delay == original.delay
         assert restored.direction == original.direction
+
+    def test_from_wire_fields_too_short_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            SearchSettings.from_wire_fields(["1"])
 
 
 class TestCustomSearchRange:
@@ -203,6 +218,10 @@ class TestCustomSearchRange:
         assert restored.lower.raw == original.lower.raw
         assert restored.upper.raw == original.upper.raw
 
+    def test_from_wire_fields_too_short_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            CustomSearchRange.from_wire_fields(["1", "0250000"])
+
 
 class TestKeypadSettings:
     def test_roundtrip(self) -> None:
@@ -211,6 +230,10 @@ class TestKeypadSettings:
         restored = KeypadSettings.from_wire_fields(fields)
         assert restored.lock == original.lock
         assert restored.beep == original.beep
+
+    def test_from_wire_fields_too_short_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            KeypadSettings.from_wire_fields(["1"])
 
 
 class TestChannelDictConversion:

@@ -67,7 +67,10 @@ class ProtocolHandler:
             # Empty read (dead peer) and truncated/slow partial frames both land here.
             self._needs_drain = True
             raise TransportTimeoutError(f"Incomplete response for {command}: {raw!r}")
-        response = raw.decode("ascii").strip()
+        try:
+            response = raw.decode("ascii").strip()
+        except UnicodeDecodeError as exc:
+            raise CommandError(f"Non-ASCII response for {command}: {raw!r}") from exc
 
         fields = response.split(",")
 

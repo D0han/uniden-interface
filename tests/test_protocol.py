@@ -125,6 +125,13 @@ class TestResponseParsing:
         result = protocol.execute("MDL")
         assert result == ["UNEXPECTED", "data", "here"]
 
+    def test_non_ascii_response_raises_command_error(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"MDL,\xffBAD\r")
+        with pytest.raises(CommandError, match="Non-ASCII"):
+            protocol.execute("MDL")
+
 
 class TestEchoMismatchWarning:
     def test_plausible_echo_mismatch_logs_warning(

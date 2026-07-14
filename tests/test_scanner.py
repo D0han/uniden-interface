@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from uniden_scanner.exceptions import (
+    CommandError,
     ConnectionLostError,
     ProgramModeError,
     TransportError,
@@ -175,6 +176,29 @@ class TestNonProgramCommands:
         mock_transport.queue_response("VOL,OK")
         scanner.set_volume(15)
         assert "VOL,15" in mock_transport.get_sent()
+
+    def test_get_volume_empty_response_raises_command_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("VOL")
+        with pytest.raises(CommandError):
+            scanner.get_volume()
+
+    def test_get_battery_level_garbled_response_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_response("BAV,NOTANUMBER")
+        with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
+            assert scanner.get_battery_level() is None
+        assert "Unparseable BAV response" in caplog.text
+
+    def test_get_signal_strength_garbled_response_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_response("PWR,NOTANUMBER,ALSOBAD")
+        with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
+            assert scanner.get_signal_strength() is None
+        assert "Unparseable PWR response" in caplog.text
 
 
 # --- Program-mode commands ---
@@ -405,6 +429,13 @@ class TestProgramCommands:
         csg = scanner_in_prg.get_custom_search_group()
         assert csg.groups[:5] == [True, True, True, True, True]
         assert csg.groups[5:] == [False, False, False, False, False]
+
+    def test_get_custom_search_group_empty_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSG")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_custom_search_group()
 
     def test_set_custom_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport

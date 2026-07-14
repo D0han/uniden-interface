@@ -64,6 +64,13 @@ PROBE_TIMEOUT = 0.5
 _log = logging.getLogger(__name__)
 
 
+def _first(fields: list[str], cmd: str) -> str:
+    """Return the first response field, raising CommandError if empty."""
+    if not fields:
+        raise CommandError(f"Empty response for {cmd}")
+    return fields[0]
+
+
 class Scanner:
     """High-level interface to a Uniden BC125AT/UBC125XLT/UBC126AT scanner."""
 
@@ -201,7 +208,7 @@ class Scanner:
     def get_volume(self) -> int:
         """VOL — Get current volume level (0-15)."""
         fields = self._execute("VOL")
-        return int(fields[0])
+        return int(_first(fields, "VOL"))
 
     def set_volume(self, level: int) -> None:
         """VOL,level — Set volume level (0-15)."""
@@ -211,7 +218,7 @@ class Scanner:
     def get_squelch(self) -> int:
         """SQL — Get current squelch level (0-15)."""
         fields = self._execute("SQL")
-        return int(fields[0])
+        return int(_first(fields, "SQL"))
 
     def set_squelch(self, level: int) -> None:
         """SQL,level — Set squelch level (0-15)."""
@@ -250,6 +257,7 @@ class Scanner:
         try:
             return int(fields[0])
         except ValueError:
+            _log.debug("Unparseable BAV response: %r", fields)
             return None
 
     def get_signal_strength(self) -> tuple[int, Frequency] | None:
@@ -269,6 +277,7 @@ class Scanner:
             freq = Frequency(raw=int(fields[1])) if fields[1] else Frequency()
             return rssi, freq
         except (ValueError, IndexError):
+            _log.debug("Unparseable PWR response: %r", fields)
             return None
 
     # --- Connection management ---
@@ -425,7 +434,7 @@ class Scanner:
         """BSV — Get battery charge time in hours (1-16)."""
         self._ensure_program_mode()
         fields = self._execute("BSV")
-        return int(fields[0])
+        return int(_first(fields, "BSV"))
 
     def set_charge_time(self, hours: int) -> None:
         """BSV,hours — Set battery charge time (1-16)."""
@@ -453,7 +462,7 @@ class Scanner:
         """PRI — Get priority mode."""
         self._ensure_program_mode()
         fields = self._execute("PRI")
-        return PriorityMode(int(fields[0]))
+        return PriorityMode(int(_first(fields, "PRI")))
 
     def set_priority(self, mode: PriorityMode) -> None:
         """PRI,mode — Set priority mode."""
@@ -464,7 +473,7 @@ class Scanner:
         """SCG — Get channel group enable/disable bitmask."""
         self._ensure_program_mode()
         fields = self._execute("SCG")
-        return ScannerGroup.from_wire(fields[0])
+        return ScannerGroup.from_wire(_first(fields, "SCG"))
 
     def set_channel_group(self, group: ScannerGroup) -> None:
         """SCG,bitmask — Set channel group enable/disable."""
@@ -550,7 +559,7 @@ class Scanner:
         """SSG — Get service search group bitmask."""
         self._ensure_program_mode()
         fields = self._execute("SSG")
-        return ServiceSearchGroup.from_wire(fields[0])
+        return ServiceSearchGroup.from_wire(_first(fields, "SSG"))
 
     def set_service_search_group(self, group: ServiceSearchGroup) -> None:
         """SSG,bitmask — Set service search group."""
@@ -562,7 +571,7 @@ class Scanner:
         """CSG — Get custom search group bitmask."""
         self._ensure_program_mode()
         fields = self._execute("CSG")
-        return CustomSearchGroup.from_wire(fields[0])
+        return CustomSearchGroup.from_wire(_first(fields, "CSG"))
 
     def set_custom_search_group(self, group: CustomSearchGroup) -> None:
         """CSG,bitmask — Set custom search group."""
@@ -598,7 +607,7 @@ class Scanner:
         """CNT — Get display contrast (1-15)."""
         self._ensure_program_mode()
         fields = self._execute("CNT")
-        return int(fields[0])
+        return int(_first(fields, "CNT"))
 
     def set_contrast(self, level: int) -> None:
         """CNT,level — Set display contrast (1-15)."""

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from uniden_scanner.exceptions import CommandError
+
 
 class Modulation(enum.StrEnum):
     AUTO = "AUTO"
@@ -118,6 +120,8 @@ class Channel:
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> Channel:
         """Deserialize from CIN response fields (after command prefix stripped)."""
+        if len(fields) < 8:
+            raise CommandError(f"Malformed CIN response: {fields!r}")
         raw_freq = int(fields[2])
         return cls(
             index=int(fields[0]),
@@ -211,6 +215,8 @@ class CloseCallSettings:
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> CloseCallSettings:
+        if len(fields) < 4:
+            raise CommandError(f"Malformed CLC response: {fields!r}")
         return cls(
             mode=CloseCallMode(int(fields[0])),
             alert_beep=fields[1] == "1",
@@ -232,6 +238,8 @@ class SearchSettings:
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> SearchSettings:
+        if len(fields) < 2:
+            raise CommandError(f"Malformed SCO response: {fields!r}")
         return cls(delay=Delay(int(fields[0])), direction=SearchDirection(int(fields[1])))
 
 
@@ -248,6 +256,8 @@ class CustomSearchRange:
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> CustomSearchRange:
+        if len(fields) < 3:
+            raise CommandError(f"Malformed CSP response: {fields!r}")
         return cls(
             index=int(fields[0]),
             lower=Frequency(raw=int(fields[1])),
@@ -267,6 +277,8 @@ class KeypadSettings:
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> KeypadSettings:
+        if len(fields) < 2:
+            raise CommandError(f"Malformed KBP response: {fields!r}")
         return cls(lock=fields[0] == "1", beep=fields[1] == "1")
 
 
