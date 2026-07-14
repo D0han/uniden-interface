@@ -13,6 +13,7 @@ from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
     TransportError,
+    TransportTimeoutError,
     UnidenError,
     ValidationError,
 )
@@ -78,9 +79,18 @@ def _conn_info(port: str, ctx_obj: dict[str, object]) -> str:
 def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
     try:
         yield
+    except TransportTimeoutError as e:
+        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
+        click.echo(
+            "Hint: Scanner did not respond — check power/cable, or increase --timeout.", err=True
+        )
+        raise SystemExit(1) from None
     except TransportError as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
-        click.echo("Hint: Check the port (-p) and that the scanner is connected via USB.", err=True)
+        if "://" not in port:
+            click.echo(
+                "Hint: Check the port (-p) and that the scanner is connected via USB.", err=True
+            )
         raise SystemExit(1) from None
     except ValidationError as e:
         click.echo(f"Error: {e}", err=True)

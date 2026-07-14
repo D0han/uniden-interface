@@ -926,6 +926,50 @@ class TestCLIErrors:
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
+    def test_transport_timeout_error_shows_timeout_hint_not_usb_hint(
+        self, mock_connect: MagicMock
+    ) -> None:
+        from uniden_scanner.exceptions import TransportTimeoutError
+
+        mock_connect.side_effect = TransportTimeoutError("No response for command MDL")
+
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T_ACM, "info"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Hint: Scanner did not respond" in result.output
+        assert "connected via USB" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_transport_error_shows_usb_hint_for_device_path(
+        self, mock_connect: MagicMock
+    ) -> None:
+        from uniden_scanner.exceptions import ConnectionLostError
+
+        mock_connect.side_effect = ConnectionLostError("Device disconnected")
+
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T_ACM, "info"])
+        assert result.exit_code == 1
+        assert "connected via USB" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_transport_error_omits_usb_hint_for_socket_port(
+        self, mock_connect: MagicMock
+    ) -> None:
+        from uniden_scanner.exceptions import ConnectionLostError
+
+        mock_connect.side_effect = ConnectionLostError("Device disconnected")
+
+        runner = CliRunner()
+        result = runner.invoke(
+            main, ["-p", "socket://192.168.1.10:54321", "-b", "9600", "info"]
+        )
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "connected via USB" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
     def test_validation_error_no_hint(self, mock_connect: MagicMock) -> None:
         from uniden_scanner.exceptions import ValidationError
 
