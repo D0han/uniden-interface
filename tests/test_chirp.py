@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from uniden_scanner.chirp import import_chirp_csv
+from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Modulation
+from uniden_scanner.scanner import Scanner
 
 SAMPLE_CSV = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
@@ -97,3 +101,53 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         for ch in channels:
             assert ch.delay == 2
             assert ch.priority is False
+
+    def test_non_chirp_csv_raises_validation_error(self):
+        csv = "a,b,c\n1,2,3\n"
+        with pytest.raises(ValidationError, match="CHIRP row 1"):
+            import_chirp_csv(csv)
+
+    def test_short_row_raises_validation_error(self):
+        csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            "0\n"
+        )
+        with pytest.raises(ValidationError, match="CHIRP row 1"):
+            import_chirp_csv(csv)
+
+    def test_channel_cap(self):
+        header = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+        )
+        rows = "".join(
+            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
+            for i in range(600)
+        )
+        channels = import_chirp_csv(header + rows)
+        assert len(channels) == Scanner._MAX_CHANNELS
+
+    def test_tsql_uses_ctone_freq(self):
+        csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            "0,Test,146.520000,,0.000000,TSQL,88.5,103.5,023,NN,FM,5.00,,,,,,\n"
+        )
+        channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 77  # cToneFreq=103.5 -> wire 77, not rToneFreq's 72
+
+    def test_out_of_range_skip_count_logged(self, caplog):
+        csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            "0,Out1,10.000000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
+            "1,Out2,10.000000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
+        )
+        with (
+            caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"),
+            pytest.warns(UserWarning, match="out of BC125AT range"),
+        ):
+            channels = import_chirp_csv(csv)
+        assert channels == []
+        assert any("2 skipped" in r.message for r in caplog.records)

@@ -3,59 +3,87 @@
 from __future__ import annotations
 
 import csv
+import decimal
 import io
+import logging
 import warnings
 
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
+from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Channel, Delay, Frequency, Modulation
 from uniden_scanner.validators import FREQ_MAX_RAW, FREQ_MIN_RAW
 
 _MODE_MAP = {"FM": Modulation.FM, "NFM": Modulation.NFM, "AM": Modulation.AM}
 
+_log = logging.getLogger(__name__)
+
 
 def import_chirp_csv(csv_text: str) -> list[Channel]:
     """Import channels from a CHIRP CSV export."""
+    from uniden_scanner.scanner import Scanner
+
     reader = csv.DictReader(io.StringIO(csv_text))
     channels: list[Channel] = []
-    for row in reader:
-        name = row.get("Name", "")[:16]
-        freq = Frequency.from_mhz(row["Frequency"])
-        if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
-            warnings.warn(
-                f"Skipping '{name}' ({row['Frequency']} MHz) — out of BC125AT range",
-                stacklevel=2,
-            )
-            continue
-        tone_mode = row.get("Tone", "")
-        ctcss_dcs = 0
-        if tone_mode in ("Tone", "TSQL"):
-            try:
-                ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('rToneFreq', '0')):.1f}")
-            except ValueError:
+    skipped = 0
+    for i, row in enumerate(reader, start=1):
+        if len(channels) >= Scanner._MAX_CHANNELS:
+            break
+        try:
+            name = (row.get("Name") or "")[:16]
+            freq = Frequency.from_mhz(row["Frequency"])
+            if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
                 warnings.warn(
-                    f"Channel '{name}' has unsupported CTCSS tone "
-                    f"{row.get('rToneFreq', '0')} Hz — importing without tone",
+                    f"Skipping '{name}' ({row['Frequency']} MHz) — out of BC125AT range",
                     stacklevel=2,
                 )
-        elif tone_mode == "DTCS":
-            try:
-                ctcss_dcs = dcs_code_to_wire(int(row.get("DtcsCode", "0")))
-            except ValueError:
-                warnings.warn(
-                    f"Channel '{name}' has unsupported DCS code "
-                    f"{row.get('DtcsCode', '0')} — importing without tone",
-                    stacklevel=2,
+                skipped += 1
+                continue
+            tone_mode = row.get("Tone", "")
+            ctcss_dcs = 0
+            if tone_mode == "TSQL":
+                try:
+                    ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('cToneFreq', '0')):.1f}")
+                except ValueError:
+                    warnings.warn(
+                        f"Channel '{name}' has unsupported CTCSS tone "
+                        f"{row.get('cToneFreq', '0')} Hz — importing without tone",
+                        stacklevel=2,
+                    )
+            elif tone_mode == "Tone":
+                try:
+                    ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('rToneFreq', '0')):.1f}")
+                except ValueError:
+                    warnings.warn(
+                        f"Channel '{name}' has unsupported CTCSS tone "
+                        f"{row.get('rToneFreq', '0')} Hz — importing without tone",
+                        stacklevel=2,
+                    )
+            elif tone_mode == "DTCS":
+                try:
+                    ctcss_dcs = dcs_code_to_wire(int(row.get("DtcsCode", "0")))
+                except ValueError:
+                    warnings.warn(
+                        f"Channel '{name}' has unsupported DCS code "
+                        f"{row.get('DtcsCode', '0')} — importing without tone",
+                        stacklevel=2,
+                    )
+            channels.append(
+                Channel(
+                    index=len(channels) + 1,
+                    name=name,
+                    frequency=freq,
+                    modulation=_MODE_MAP.get(row.get("Mode", ""), Modulation.AUTO),
+                    ctcss_dcs=ctcss_dcs,
+                    delay=Delay.TWO,
+                    lockout=row.get("Skip", "") == "S",
+                    priority=False,
                 )
-        channels.append(
-            Channel(
-                index=len(channels) + 1,
-                name=name,
-                frequency=freq,
-                modulation=_MODE_MAP.get(row.get("Mode", ""), Modulation.AUTO),
-                ctcss_dcs=ctcss_dcs,
-                delay=Delay.TWO,
-                lockout=row.get("Skip", "") == "S",
-                priority=False,
             )
+        except (KeyError, ValueError, TypeError, decimal.InvalidOperation) as exc:
+            raise ValidationError(f"CHIRP row {i}: {exc}") from exc
+
+    if skipped:
+        _log.warning(
+            "CHIRP import: %d imported, %d skipped (out of range)", len(channels), skipped
         )
     return channels
