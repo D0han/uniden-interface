@@ -325,10 +325,13 @@ class TestUploadJSON:
         mock_scanner.import_channels_csv.return_value = [MagicMock()]
         captured_callback = []
 
-        def capture_upload(channels: list, progress_callback: object = None) -> None:
+        def capture_upload(
+            channels: list, skip_empty: bool = True, progress_callback: object = None
+        ) -> int:
             captured_callback.append(progress_callback)
             if progress_callback:
                 progress_callback(1, 1)
+            return 1
 
         mock_scanner.upload_channels.side_effect = capture_upload
         mock_connect.return_value = mock_scanner

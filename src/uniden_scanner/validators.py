@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from uniden_scanner.ctcss_dcs import is_valid_wire_code
 from uniden_scanner.exceptions import ValidationError
 
 _INVALID_WIRE_CHARS = re.compile(r"[\r\n,]")
@@ -56,6 +57,11 @@ def validate_frequency_range(freq: int) -> None:
 def validate_delay(delay: int) -> None:
     if delay not in VALID_DELAYS:
         raise ValidationError(f"Delay must be one of {sorted(VALID_DELAYS)}, got {delay}")
+
+
+def validate_ctcss_dcs(code: int) -> None:
+    if not is_valid_wire_code(code):
+        raise ValidationError(f"Invalid CTCSS/DCS wire code: {code}")
 
 
 def validate_custom_search_index(index: int) -> None:

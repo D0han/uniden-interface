@@ -127,6 +127,14 @@ class TestDisplayToWireCode:
         with pytest.raises(ValueError, match="Unrecognized"):
             display_to_wire_code("bogus")
 
+    def test_raw_integer_out_of_range_raises(self) -> None:
+        with pytest.raises(ValueError, match="Invalid CTCSS/DCS wire code"):
+            display_to_wire_code("999")
+
+    def test_raw_integer_negative_raises(self) -> None:
+        with pytest.raises(ValueError, match="Invalid CTCSS/DCS wire code"):
+            display_to_wire_code("-1")
+
     def test_roundtrip_ctcss(self) -> None:
         display = wire_code_to_display(79)
         assert display_to_wire_code(display) == 79

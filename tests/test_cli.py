@@ -117,6 +117,41 @@ class TestCLI:
         mock_scanner.upload_channels.assert_called_once()
 
     @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_prints_actual_uploaded_count(self, mock_connect: MagicMock) -> None:
+        """CLI must print upload_channels' returned count, not len(channels)."""
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.return_value = [MagicMock(), MagicMock(), MagicMock()]
+        mock_scanner.upload_channels.return_value = 1  # e.g. 2 of 3 were empty and skipped
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("ch.csv", "w") as f:
+                f.write("index,name\n1,TEST\n")
+            result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        assert result.exit_code == 0
+        assert "Uploaded 1 channels" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_no_skip_empty_flag(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.return_value = [MagicMock()]
+        mock_scanner.upload_channels.return_value = 1
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("ch.csv", "w") as f:
+                f.write("index,name\n1,TEST\n")
+            result = runner.invoke(main, [*_T, "upload", "ch.csv", "--no-skip-empty"])
+        assert result.exit_code == 0
+        mock_scanner.upload_channels.assert_called_once_with(
+            mock_scanner.import_channels_csv.return_value,
+            skip_empty=False,
+            progress_callback=mock_scanner.upload_channels.call_args.kwargs["progress_callback"],
+        )
+
+    @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_set(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_connect.return_value = mock_scanner

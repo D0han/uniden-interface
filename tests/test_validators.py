@@ -8,6 +8,7 @@ from uniden_scanner.validators import (
     validate_channel_name,
     validate_charge_time,
     validate_contrast,
+    validate_ctcss_dcs,
     validate_delay,
     validate_frequency_range,
     validate_group_bitmask,
@@ -134,6 +135,29 @@ class TestValidateDelay:
             validate_delay(6)
         with pytest.raises(ValidationError):
             validate_delay(-1)
+
+
+class TestValidateCtcssDcs:
+    def test_valid_special_codes(self) -> None:
+        validate_ctcss_dcs(0)
+        validate_ctcss_dcs(127)
+        validate_ctcss_dcs(240)
+
+    def test_valid_ctcss(self) -> None:
+        validate_ctcss_dcs(64)
+        validate_ctcss_dcs(113)
+
+    def test_valid_dcs(self) -> None:
+        validate_ctcss_dcs(128)
+        validate_ctcss_dcs(231)
+
+    def test_invalid_gap(self) -> None:
+        with pytest.raises(ValidationError, match="Invalid CTCSS/DCS"):
+            validate_ctcss_dcs(999)
+
+    def test_invalid_negative(self) -> None:
+        with pytest.raises(ValidationError):
+            validate_ctcss_dcs(-1)
 
 
 class TestValidateGroupBitmask:

@@ -275,8 +275,13 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
 @main.command()
 @click.argument("input_file", type=click.Path())
 @click.option("--format", "-f", "fmt", type=click.Choice(["csv", "json", "chirp"]), default="csv")
+@click.option(
+    "--skip-empty/--no-skip-empty",
+    default=True,
+    help="Skip empty channels when uploading (default: skip).",
+)
 @click.pass_context
-def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
+def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> None:
     """Upload channels from file (use '-' for stdin)."""
     if input_file == "-":
         text = click.get_text_stream("stdin").read()
@@ -296,9 +301,9 @@ def upload(ctx: click.Context, input_file: str, fmt: str) -> None:
         def progress(current: int, total: int) -> None:
             click.echo(f"\rUploading {current}/{total}...", nl=False)
 
-        s.upload_channels(channels, progress_callback=progress)
+        uploaded = s.upload_channels(channels, skip_empty=skip_empty, progress_callback=progress)
         click.echo()
-        click.echo(f"Uploaded {len(channels)} channels")
+        click.echo(f"Uploaded {uploaded} channels")
 
 
 @main.command()

@@ -238,9 +238,13 @@ def display_to_wire_code(text: str) -> int:
 
     # Try raw integer first
     try:
-        return int(text)
+        code = int(text)
     except ValueError:
         pass
+    else:
+        if not is_valid_wire_code(code):
+            raise ValueError(f"Invalid CTCSS/DCS wire code: {code}")
+        return code
 
     lower = text.lower()
 

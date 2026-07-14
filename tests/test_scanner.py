@@ -1,6 +1,7 @@
 """Full command tests via mock, bulk operations, and lifecycle."""
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -432,6 +433,50 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.set_channel(Channel(index=501, frequency=Frequency.from_mhz("155.0")))
 
+    def test_set_channel_rejects_cr_in_name_on_empty_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Security repro closure: a CR/comma in an EMPTY channel's name must
+
+        be rejected before any wire write, not silently serialized into a
+        second injected command (e.g. ``CIN,1,\\rCLR\\r,...``).
+        """
+        ch = Channel(index=1, name="\rCLR\r")
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(ch)
+        assert mock_transport.get_sent() == []
+
+    def test_set_channel_rejects_comma_in_name_on_empty_channel(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        ch = Channel(index=1, name="a,b")
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(ch)
+        assert mock_transport.get_sent() == []
+
+    def test_set_channel_validates_delay_on_empty_channel(self, scanner_in_prg: Scanner) -> None:
+        ch = Channel(index=1)
+        ch.delay = 6  # type: ignore[assignment]  # force invalid raw value
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(ch)
+
+    def test_set_channel_validates_ctcss_dcs(self, scanner_in_prg: Scanner) -> None:
+        ch = Channel(
+            index=1,
+            name="Test",
+            frequency=Frequency.from_mhz("155.0"),
+            ctcss_dcs=999,
+        )
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(ch)
+
+    def test_set_channel_validates_ctcss_dcs_on_empty_channel(
+        self, scanner_in_prg: Scanner
+    ) -> None:
+        ch = Channel(index=1, ctcss_dcs=999)
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_channel(ch)
+
     def test_get_search_settings(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -754,18 +799,52 @@ class TestBulkOperations:
             Channel(index=2),  # empty, should be skipped
         ]
         mock_transport.queue_response("CIN,OK")
-        scanner_in_prg.upload_channels(channels, skip_empty=True)
+        uploaded = scanner_in_prg.upload_channels(channels, skip_empty=True)
         sent = mock_transport.get_sent()
         assert len(sent) == 1
         assert "CIN,1,Test,01553125,FM,0,2,0,0" in sent
+        assert uploaded == 1
 
     def test_upload_channels_include_empty(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         channels = [Channel(index=1), Channel(index=2)]
         mock_transport.queue_response("CIN,OK", "CIN,OK")
-        scanner_in_prg.upload_channels(channels, skip_empty=False)
+        uploaded = scanner_in_prg.upload_channels(channels, skip_empty=False)
         assert len(mock_transport.get_sent()) == 2
+        assert uploaded == 2
+
+    def test_upload_channels_rejects_cr_in_empty_channel_name(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(index=1, name="\rCLR\r"),  # empty but malicious name, checked first
+            Channel(
+                index=2,
+                name="Test",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            ),
+        ]
+        with pytest.raises(ValidationError):
+            scanner_in_prg.upload_channels(channels, skip_empty=False)
+        assert mock_transport.get_sent() == []
+
+    def test_upload_channels_rejects_invalid_ctcss_dcs(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=1,
+                name="Test",
+                frequency=Frequency.from_mhz("155.3125"),
+                ctcss_dcs=999,
+            ),
+        ]
+        with pytest.raises(ValidationError):
+            scanner_in_prg.upload_channels(channels, skip_empty=True)
+        assert mock_transport.get_sent() == []
 
     def test_upload_channels_with_progress(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -868,6 +947,72 @@ class TestImportExport:
         )
         channels = scanner.import_channels_csv(csv_text)
         assert channels[0].frequency.raw == 4460062
+
+    def test_csv_import_rejects_out_of_range_index(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "9999,Test,155.3125,,FM,0,2,False,False\n"
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
+    def test_csv_import_rejects_overlong_name(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,ThisNameIsWayTooLong,155.3125,,FM,0,2,False,False\n"
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
+    def test_csv_import_rejects_invalid_ctcss_dcs(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,155.3125,,FM,999,2,False,False\n"
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
+    def test_csv_import_warns_on_duplicate_index(
+        self, scanner: Scanner, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,First,155.3125,,FM,0,2,False,False\n"
+            "1,Second,154.0000,,FM,0,2,False,False\n"
+        )
+        with caplog.at_level(logging.WARNING):
+            channels = scanner.import_channels_csv(csv_text)
+        assert len(channels) == 2
+        assert any("duplicate channel index" in r.message for r in caplog.records)
+
+    def test_json_import_rejects_out_of_range_index(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": 9999, "name": "Test", "frequency_raw": 1553125, "ctcss_dcs": 0}]
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
+
+    def test_json_import_rejects_invalid_ctcss_dcs(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": 1, "name": "Test", "frequency_raw": 1553125, "ctcss_dcs": 999}]
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
 
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (

@@ -50,6 +50,7 @@ from uniden_scanner.validators import (
     validate_channel_name,
     validate_charge_time,
     validate_contrast,
+    validate_ctcss_dcs,
     validate_custom_search_index,
     validate_delay,
     validate_frequency_range,
@@ -544,12 +545,19 @@ class Scanner:
         return Channel.from_wire_fields(fields)
 
     def set_channel(self, channel: Channel) -> None:
-        """CIN,params... — Set channel settings."""
+        """CIN,params... — Set channel settings.
+
+        Name/delay/ctcss_dcs are validated unconditionally, even for an
+        empty channel — ``to_wire_params()`` always serializes the name
+        onto the wire regardless of emptiness, so an unvalidated name could
+        otherwise inject a comma/CR into the wire frame.
+        """
         validate_channel_index(channel.index)
+        validate_channel_name(channel.name)
+        validate_delay(channel.delay)
+        validate_ctcss_dcs(channel.ctcss_dcs)
         if not channel.is_empty:
             validate_frequency_range(channel.frequency.raw)
-            validate_channel_name(channel.name)
-            validate_delay(channel.delay)
         self._program_execute("CIN", channel.to_wire_params())
 
     def get_search_settings(self) -> SearchSettings:
@@ -677,8 +685,8 @@ class Scanner:
         channels: list[Channel],
         skip_empty: bool = True,
         progress_callback: Callable[[int, int], None] | None = None,
-    ) -> None:
-        """Upload channels to the scanner."""
+    ) -> int:
+        """Upload channels to the scanner. Returns the number of channels written."""
         self._ensure_program_mode()
         total = sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
         uploaded = 0
@@ -686,14 +694,16 @@ class Scanner:
             if skip_empty and ch.is_empty:
                 continue
             validate_channel_index(ch.index)
+            validate_channel_name(ch.name)
+            validate_delay(ch.delay)
+            validate_ctcss_dcs(ch.ctcss_dcs)
             if not ch.is_empty:
                 validate_frequency_range(ch.frequency.raw)
-                validate_channel_name(ch.name)
-                validate_delay(ch.delay)
             self._execute("CIN", ch.to_wire_params())
             uploaded += 1
             if progress_callback:
                 progress_callback(uploaded, total)
+        return uploaded
 
     # --- Import/Export ---
 
@@ -759,11 +769,18 @@ class Scanner:
 
     @staticmethod
     def import_channels_csv(csv_text: str) -> list[Channel]:
-        """Import channels from CSV string."""
+        """Import channels from CSV string.
+
+        Validates index/name/delay/ctcss_dcs per row at import time so a bad
+        row is rejected before any channel is written to the device, rather
+        than failing mid-upload with a partially-written bank. A repeated
+        channel index is logged as a warning, not a hard failure.
+        """
         import decimal
 
         reader = csv.DictReader(io.StringIO(csv_text))
         channels: list[Channel] = []
+        seen_indices: set[int] = set()
         for i, row in enumerate(reader, start=1):
             if len(channels) >= Scanner._MAX_CHANNELS:
                 break
@@ -778,8 +795,15 @@ class Scanner:
                     lockout=(row.get("lockout") or "").lower() in ("true", "1", "yes"),
                     priority=(row.get("priority") or "").lower() in ("true", "1", "yes"),
                 )
-            except (KeyError, ValueError, decimal.InvalidOperation) as exc:
+                validate_channel_index(ch.index)
+                validate_channel_name(ch.name)
+                validate_delay(ch.delay)
+                validate_ctcss_dcs(ch.ctcss_dcs)
+            except (KeyError, ValueError, decimal.InvalidOperation, ValidationError) as exc:
                 raise ValidationError(f"CSV row {i}: {exc}") from exc
+            if ch.index in seen_indices:
+                _log.warning("CSV row %d: duplicate channel index %d", i, ch.index)
+            seen_indices.add(ch.index)
             channels.append(ch)
         return channels
 
@@ -791,16 +815,30 @@ class Scanner:
 
     @staticmethod
     def import_channels_json(json_text: str) -> list[Channel]:
-        """Import channels from JSON string."""
+        """Import channels from JSON string.
+
+        Validates index/name/delay/ctcss_dcs per entry at import time — see
+        ``import_channels_csv`` for why. A repeated channel index is logged
+        as a warning, not a hard failure.
+        """
         data: list[dict[str, Any]] = json.loads(json_text)
         if len(data) > Scanner._MAX_CHANNELS:
             data = data[: Scanner._MAX_CHANNELS]
         channels: list[Channel] = []
+        seen_indices: set[int] = set()
         for i, d in enumerate(data, start=1):
             try:
-                channels.append(channel_from_dict(d))
-            except (KeyError, TypeError, ValueError) as exc:
+                ch = channel_from_dict(d)
+                validate_channel_index(ch.index)
+                validate_channel_name(ch.name)
+                validate_delay(ch.delay)
+                validate_ctcss_dcs(ch.ctcss_dcs)
+            except (KeyError, TypeError, ValueError, ValidationError) as exc:
                 raise ValidationError(f"JSON entry {i}: {exc}") from exc
+            if ch.index in seen_indices:
+                _log.warning("JSON entry %d: duplicate channel index %d", i, ch.index)
+            seen_indices.add(ch.index)
+            channels.append(ch)
         return channels
 
     @staticmethod
