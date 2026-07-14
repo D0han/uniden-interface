@@ -196,6 +196,52 @@ class TestSerialTransportCloseOpen:
         assert transport.is_open
 
 
+class TestSerialTransportHappyPath:
+    def test_write_appends_to_fake_serial_written(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        transport.write(b"MDL\r")
+        assert fake_serials[0].written == [b"MDL\r"]  # type: ignore[attr-defined]
+
+    def test_read_until_returns_fake_serial_frame(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        assert transport.read_until(b"\r") == b"MDL,BC125AT\r"
+
+    def test_is_open_true_after_open(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
+
+    def test_is_open_false_after_close(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        transport.close()
+        assert not transport.is_open
+
+    def test_write_before_open_raises_transport_error(self) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        with pytest.raises(TransportError, match="not open"):
+            transport.write(b"MDL\r")
+
+    def test_read_until_before_open_raises_transport_error(self) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        with pytest.raises(TransportError, match="not open"):
+            transport.read_until(b"\r")
+
+
+class TestSerialTransportReconnect:
+    def test_reconnect_closes_old_and_opens_new(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        first = fake_serials[0]
+        transport.reconnect()
+        assert len(fake_serials) == 2
+        assert first.closed  # type: ignore[attr-defined]
+        assert fake_serials[1] is not first
+        assert transport.is_open
+
+
 class TestWaitUntilFixture:
     def test_wait_until_returns_true_once_predicate_satisfied(
         self, wait_until: Callable[..., bool]
