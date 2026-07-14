@@ -21,6 +21,7 @@ from uniden_scanner.exceptions import (
     ProgramModeError,
     TransportError,
     TransportTimeoutError,
+    UnidenError,
     ValidationError,
 )
 from uniden_scanner.models import (
@@ -699,7 +700,12 @@ class Scanner:
             validate_ctcss_dcs(ch.ctcss_dcs)
             if not ch.is_empty:
                 validate_frequency_range(ch.frequency.raw)
-            self._execute("CIN", ch.to_wire_params())
+            try:
+                self._execute("CIN", ch.to_wire_params())
+            except UnidenError as exc:
+                raise type(exc)(
+                    f"channel {ch.index} ({uploaded} of {total} written): {exc}"
+                ) from exc
             uploaded += 1
             if progress_callback:
                 progress_callback(uploaded, total)

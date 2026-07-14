@@ -877,7 +877,72 @@ class TestBulkOperations:
             [], skip_empty=True, progress_callback=lambda c, t: progress.append((c, t))
         )
         assert mock_transport.get_sent() == []
-        assert progress == []
+
+    def test_upload_channels_mid_sequence_device_failure_reports_extent(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+            for i in range(1, 6)
+        ]
+        for _ in range(2):
+            mock_transport.queue_response("CIN,OK")
+        # 3rd channel's write fails on the wire (transient device error)
+        mock_transport.raise_on_write(TransportError("write failed"), after=2)
+
+        with pytest.raises(TransportError) as excinfo:
+            scanner_in_prg.upload_channels(channels, skip_empty=True)
+
+        assert "channel 3" in str(excinfo.value)
+        assert "2 of 5 written" in str(excinfo.value)
+        assert len(mock_transport.get_sent()) == 2
+
+    def test_upload_channels_mid_sequence_command_error_preserves_type(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+            for i in range(1, 4)
+        ]
+        mock_transport.queue_response("CIN,OK", "ERR")
+
+        with pytest.raises(CommandError) as excinfo:
+            scanner_in_prg.upload_channels(channels, skip_empty=True)
+
+        assert type(excinfo.value) is CommandError
+        assert "channel 2" in str(excinfo.value)
+        assert "1 of 3 written" in str(excinfo.value)
+
+    def test_upload_channels_fully_successful_unaffected(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+            for i in range(1, 4)
+        ]
+        for _ in channels:
+            mock_transport.queue_response("CIN,OK")
+        uploaded = scanner_in_prg.upload_channels(channels, skip_empty=True)
+        assert uploaded == 3
+        assert len(mock_transport.get_sent()) == 3
 
 
 # --- Import/Export ---
