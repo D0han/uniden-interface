@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from uniden_scanner.exceptions import TransportError, TransportTimeoutError
+from uniden_scanner.exceptions import ConnectionLostError, TransportError, TransportTimeoutError
 from uniden_scanner.models import Frequency, Modulation, ScannerStatus
 
 if TYPE_CHECKING:
@@ -79,6 +79,12 @@ class ScannerMonitor:
         with ScannerMonitor(scanner) as mon:
             mon.on_transmission_start = handler
             time.sleep(60)
+
+    Call :meth:`stop` before closing the underlying :class:`Scanner`
+    (``scanner.close()``). The monitor and scanner are intentionally
+    decoupled — closing the scanner does not stop the monitor thread for
+    you, and a poll in flight during a close will surface as a broken
+    connection to ``on_monitor_stopped`` rather than a clean shutdown.
     """
 
     def __init__(self, scanner: Scanner, config: MonitorConfig | None = None) -> None:
@@ -96,6 +102,7 @@ class ScannerMonitor:
         self.on_transmission_start: Callable[[TransmissionEvent], None] | None = None
         self.on_transmission_end: Callable[[TransmissionEvent], None] | None = None
         self.on_status_change: Callable[[ScannerStatus], None] | None = None
+        self.on_monitor_stopped: Callable[[Exception | None], None] | None = None
 
     def start(self) -> None:
         """Start the polling thread.  Non-blocking."""
@@ -160,6 +167,7 @@ class ScannerMonitor:
 
     def _run(self, stop_event: threading.Event) -> None:
         consecutive_timeouts = 0
+        reason: Exception | None = None
         while not stop_event.is_set():
             try:
                 status = self._scanner.get_status()
@@ -172,11 +180,16 @@ class ScannerMonitor:
                 consecutive_timeouts += 1
                 _log.warning("Monitor poll timed out (%d consecutive)", consecutive_timeouts)
                 if consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS:
+                    reason = ConnectionLostError(
+                        f"Monitor: {consecutive_timeouts} consecutive timeouts — "
+                        "connection presumed lost"
+                    )
                     break
                 stop_event.wait(self._config.poll_interval)
                 continue
-            except TransportError:
+            except TransportError as exc:
                 # Connection lost (GLG or PWR) — stop cleanly rather than crash the thread
+                reason = exc
                 break
             except Exception:
                 _log.exception("Unexpected error in monitor poll cycle; skipping")
@@ -202,6 +215,7 @@ class ScannerMonitor:
                 end_tx, end_cb = self._finalize_transmission()
         if end_cb is not None and end_tx is not None:
             self._safe_callback(end_cb, end_tx)
+        self._safe_callback(self.on_monitor_stopped, reason)
 
     def _safe_callback(self, cb: Callable[..., None] | None, arg: object) -> None:
         """Invoke a user callback, isolating the monitor thread from its exceptions."""

@@ -124,7 +124,14 @@ class Scanner:
         self.close()
 
     def close(self) -> None:
-        """Close the connection, exiting program mode if active."""
+        """Close the connection, exiting program mode if active.
+
+        If a :class:`~uniden_scanner.monitor.ScannerMonitor` is running against
+        this scanner, call ``monitor.stop()`` before ``close()``. The two are
+        intentionally decoupled — closing here does not stop the monitor
+        thread, and a poll in flight will instead surface as a broken
+        connection via the monitor's ``on_monitor_stopped`` callback.
+        """
         with self._lock:
             if self._in_program_mode:
                 try:

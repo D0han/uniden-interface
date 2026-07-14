@@ -798,6 +798,85 @@ class TestMonitorRobustness:
 
 
 # ---------------------------------------------------------------------------
+# on_monitor_stopped lifecycle callback
+# ---------------------------------------------------------------------------
+
+
+class TestOnMonitorStopped:
+    def test_connection_lost_fires_with_exception(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        callback = MagicMock()
+        monitor.on_monitor_stopped = callback
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+        callback.assert_called_once()
+        reason = callback.call_args[0][0]
+        assert isinstance(reason, ConnectionLostError)
+
+    def test_three_consecutive_timeouts_fires_with_connection_lost(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # Each timeout sets _needs_drain, which pops one extra queued item on
+        # the next call's reset_input_buffer() before the real read — queue 5
+        # so 3 genuine consecutive timeouts land (drain, timeout, drain, timeout...).
+        for _ in range(5):
+            mock_transport.queue_raw(b"")
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        callback = MagicMock()
+        monitor.on_monitor_stopped = callback
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+        callback.assert_called_once()
+        reason = callback.call_args[0][0]
+        assert isinstance(reason, ConnectionLostError)
+
+    def test_clean_stop_fires_with_none(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(50):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        callback = MagicMock()
+        monitor.on_monitor_stopped = callback
+        monitor.start()
+        assert wait_until(lambda: monitor.is_running, timeout=2.0)
+        monitor.stop()
+
+        callback.assert_called_once()
+        reason = callback.call_args[0][0]
+        assert reason is None
+
+    def test_unset_callback_does_not_break_shutdown(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        assert monitor.on_monitor_stopped is None
+        monitor.start()
+        assert wait_until(lambda: monitor.is_running, timeout=2.0)
+        monitor.stop()
+        assert not monitor.is_running
+
+
+# ---------------------------------------------------------------------------
 # Thread safety
 # ---------------------------------------------------------------------------
 
