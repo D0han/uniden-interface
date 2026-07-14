@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -422,7 +423,9 @@ class TestScannerMonitor:
             time.sleep(0.05)
         assert not mon.is_running
 
-    def test_detects_transmission_start(self, mock_transport: MockTransport) -> None:
+    def test_detects_transmission_start(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
         events: list[TransmissionEvent] = []
@@ -442,8 +445,10 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         monitor.on_transmission_start = lambda e: events.append(e)
         monitor.start()
-        time.sleep(0.15)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(events) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
 
         assert len(events) >= 1
         tx = events[0]
@@ -453,7 +458,9 @@ class TestScannerMonitor:
         assert tx.modulation == Modulation.FM
         assert tx.ctcss_dcs == 79
 
-    def test_detects_transmission_end(self, mock_transport: MockTransport) -> None:
+    def test_detects_transmission_end(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
         ended: list[TransmissionEvent] = []
@@ -470,8 +477,10 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
-        time.sleep(0.2)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(ended) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
 
         assert len(ended) >= 1
         tx = ended[0]
@@ -479,7 +488,9 @@ class TestScannerMonitor:
         assert tx.ended_at is not None
         assert tx.duration_seconds > 0
 
-    def test_status_change_callback(self, mock_transport: MockTransport) -> None:
+    def test_status_change_callback(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
         statuses: list[ScannerStatus] = []
@@ -494,46 +505,61 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         monitor.on_status_change = lambda s: statuses.append(s)
         monitor.start()
-        time.sleep(0.15)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(statuses) >= 2, timeout=2.0)
+        finally:
+            monitor.stop()
 
         assert len(statuses) >= 2  # at least scanning + receiving
 
-    def test_debounce_prevents_false_end(self, mock_transport: MockTransport) -> None:
-        """Squelch flutter during debounce period should not end transmission."""
+    def test_debounce_prevents_false_end(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """Squelch flutter during the debounce window must not end the
+        transmission, and it must only finalize once the debounce window
+        genuinely elapses — not immediately on squelch close."""
         mock_transport.open()
         scanner = Scanner(mock_transport)
+        started: list[TransmissionEvent] = []
         ended: list[TransmissionEvent] = []
 
-        # receiving → brief gap → receiving again
-        mock_transport.queue_response(_make_glg_response())
-        for _ in range(3):
-            mock_transport.queue_response(
-                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
-            )
-        # Brief squelch close
-        mock_transport.queue_response(_make_glg_response())
-        # Squelch reopens on same frequency
+        mock_transport.queue_response(_make_glg_response())  # scanning
         for _ in range(5):
             mock_transport.queue_response(
                 _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
             )
-        for _ in range(10):
+        # Brief squelch close — well inside the debounce window (2 * 10ms = 20ms < 50ms)
+        for _ in range(2):
+            mock_transport.queue_response(_make_glg_response())
+        # Squelch reopens on the same frequency — must be a continuation, not a new tx
+        for _ in range(5):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        # Squelch closes for good, long enough to clear the debounce window
+        for _ in range(30):
             mock_transport.queue_response(_make_glg_response())
 
-        config = MonitorConfig(poll_interval=0.01, squelch_debounce=0.5)
+        config = MonitorConfig(poll_interval=0.01, squelch_debounce=0.05)
         monitor = ScannerMonitor(scanner, config)
+        monitor.on_transmission_start = lambda e: started.append(e)
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
-        time.sleep(0.3)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(ended) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
 
-        # With debounce, the brief gap shouldn't have ended the TX
-        # (though it might still end when monitor stops)
-        for tx in ended:
-            assert tx.duration_seconds > 0
+        # The blip must not have produced a spurious end+restart pair.
+        assert len(started) == 1
+        assert len(ended) == 1
+        # Duration spans the receiving period, the debounced blip, and the
+        # debounce window itself — proof the end wasn't fired immediately.
+        assert ended[0].duration_seconds >= config.squelch_debounce
 
-    def test_transport_error_stops_monitor(self, mock_transport: MockTransport) -> None:
+    def test_transport_error_stops_monitor(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
         # Queue only 2 responses, then it will fail
@@ -542,9 +568,8 @@ class TestScannerMonitor:
 
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         monitor.start()
-        time.sleep(0.2)
-        # Monitor should have stopped due to transport error
-        assert not monitor.is_running
+        # Monitor should stop due to transport error once responses are exhausted
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
 
     def test_transient_timeouts_then_success_keeps_running(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
@@ -628,7 +653,7 @@ class TestScannerMonitor:
         assert monitor.current_transmission is None
 
     def test_current_transmission_returns_independent_snapshot(
-        self, mock_transport: MockTransport
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
         """current_transmission must not hand out the live, still-mutating object."""
         mock_transport.open()
@@ -645,10 +670,7 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
         monitor.start()
         try:
-            for _ in range(200):
-                if monitor.current_transmission is not None:
-                    break
-                time.sleep(0.005)
+            assert wait_until(lambda: monitor.current_transmission is not None, timeout=2.0)
             snapshot_a = monitor.current_transmission
             snapshot_b = monitor.current_transmission
             assert snapshot_a is not None
@@ -656,10 +678,7 @@ class TestScannerMonitor:
             assert snapshot_a is not snapshot_b  # distinct objects
             assert snapshot_a == snapshot_b  # equal fields at this instant
 
-            for _ in range(200):
-                if monitor.current_transmission is None:
-                    break
-                time.sleep(0.005)
+            assert wait_until(lambda: monitor.current_transmission is None, timeout=2.0)
         finally:
             monitor.stop()
 
@@ -669,7 +688,9 @@ class TestScannerMonitor:
         assert snapshot_a.duration_seconds == 0.0
         assert snapshot_a.is_active
 
-    def test_multiple_transmissions(self, mock_transport: MockTransport) -> None:
+    def test_multiple_transmissions(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         """Detects separate transmissions on different frequencies."""
         mock_transport.open()
         scanner = Scanner(mock_transport)
@@ -697,8 +718,12 @@ class TestScannerMonitor:
         monitor.on_transmission_start = lambda e: started.append(e)
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
-        time.sleep(0.4)
-        monitor.stop()
+        try:
+            assert wait_until(
+                lambda: len(started) >= 2 and len(ended) >= 2, timeout=2.0
+            )
+        finally:
+            monitor.stop()
 
         assert len(started) >= 2
         assert len(ended) >= 2
@@ -707,7 +732,7 @@ class TestScannerMonitor:
         assert 4620000 in freqs
 
     def test_frequency_hop_while_receiving_produces_two_events(
-        self, mock_transport: MockTransport
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
         """Squelch reopening on a different frequency (no gap) is a new
         transmission, not a continuation of the old one."""
@@ -732,8 +757,10 @@ class TestScannerMonitor:
         monitor.on_transmission_start = lambda e: events.append(("start", e))
         monitor.on_transmission_end = lambda e: events.append(("end", e))
         monitor.start()
-        time.sleep(0.3)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(events) >= 4, timeout=2.0)
+        finally:
+            monitor.stop()
 
         starts = [e for kind, e in events if kind == "start"]
         ends = [e for kind, e in events if kind == "end"]
@@ -750,7 +777,7 @@ class TestScannerMonitor:
         assert end_a_index < start_b_index
 
     def test_same_frequency_continuation_produces_one_event(
-        self, mock_transport: MockTransport
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
         """Regression: reception on the same frequency/channel throughout
         must still be treated as a single continuous transmission."""
@@ -771,14 +798,18 @@ class TestScannerMonitor:
         monitor.on_transmission_start = lambda e: started.append(e)
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
-        time.sleep(0.3)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(ended) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
 
         assert len(started) == 1
         assert len(ended) == 1
         assert started[0].frequency.raw == 1553125
 
-    def test_signal_strength_tracking(self, mock_transport: MockTransport) -> None:
+    def test_signal_strength_tracking(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)
         ended: list[TransmissionEvent] = []
@@ -797,13 +828,12 @@ class TestScannerMonitor:
         monitor = ScannerMonitor(scanner, config)
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
-        time.sleep(0.3)
-        monitor.stop()
+        try:
+            assert wait_until(lambda: len(ended) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
 
-        if ended:
-            tx = ended[0]
-            if tx.peak_signal_strength is not None:
-                assert tx.peak_signal_strength == 400
+        assert ended and ended[0].peak_signal_strength == 400
 
 
 # ---------------------------------------------------------------------------
@@ -988,6 +1018,104 @@ class TestOnMonitorStopped:
         assert wait_until(lambda: monitor.is_running, timeout=2.0)
         monitor.stop()
         assert not monitor.is_running
+
+
+# ---------------------------------------------------------------------------
+# Branch coverage: idempotent start(), generic-exception resilience,
+# debounce-expiry finalize, and finalize-with-no-active-tx
+# ---------------------------------------------------------------------------
+
+
+class TestMonitorBranchCoverage:
+    def test_start_while_already_running_is_idempotent(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(50):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        try:
+            assert wait_until(lambda: monitor.is_running, timeout=2.0)
+            first_thread = monitor._thread
+
+            monitor.start()  # already running — must be a no-op
+
+            assert monitor._thread is first_thread
+            monitor_threads = [t for t in threading.enumerate() if t.name == "uniden-monitor"]
+            assert len(monitor_threads) == 1
+        finally:
+            monitor.stop()
+
+    def test_generic_exception_in_poll_keeps_monitor_running(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A poll raising an exception outside the Transport* hierarchy
+        (e.g. a bug elsewhere) must be logged and skipped, not crash the
+        monitor thread."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_error(ValueError("boom"))
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        with caplog.at_level(logging.ERROR, logger="uniden_scanner.monitor"):
+            monitor.start()
+            try:
+                assert wait_until(lambda: len(mock_transport.get_sent()) >= 5, timeout=2.0)
+                assert monitor.is_running
+            finally:
+                monitor.stop()
+
+        assert any(
+            "Unexpected error in monitor poll cycle" in rec.message for rec in caplog.records
+        )
+
+    def test_debounce_expiry_finalizes_transmission(
+        self, scanner: Scanner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Direct branch test for the debounce-expiry finalize path, with
+        simulated time so it doesn't depend on real wall-clock delays."""
+        config = MonitorConfig(poll_interval=0.01, squelch_debounce=1.0)
+        monitor = ScannerMonitor(scanner, config)
+        ended: list[TransmissionEvent] = []
+        monitor.on_transmission_end = lambda e: ended.append(e)
+
+        receiving = ScannerStatus.from_glg_fields(
+            ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        )
+        scanning = ScannerStatus.from_glg_fields([])
+
+        fake_now = [1000.0]
+        monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
+
+        monitor._process_status(receiving, None, None)
+        assert monitor.current_transmission is not None
+
+        # Squelch closes — still well inside the debounce window.
+        fake_now[0] += 0.1
+        monitor._process_status(scanning, receiving, None)
+        assert ended == []
+        assert monitor.current_transmission is not None
+
+        # Time advances past the debounce window before the next poll.
+        fake_now[0] += 1.0
+        monitor._process_status(scanning, scanning, None)
+
+        assert len(ended) == 1
+        assert monitor.current_transmission is None
+
+    def test_finalize_transmission_with_no_active_tx_is_noop(self, scanner: Scanner) -> None:
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        tx, cb = monitor._finalize_transmission()
+        assert tx is None
+        assert cb is None
 
 
 # ---------------------------------------------------------------------------
