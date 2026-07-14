@@ -904,3 +904,23 @@ class TestThreadSafety:
             t.join()
         assert len(errors) == 0
         assert len(results) == 100
+
+
+# ---------------------------------------------------------------------------
+# `monitor` fixture (tests/conftest.py)
+# ---------------------------------------------------------------------------
+
+
+class TestMonitorFixture:
+    def test_starts_and_polls(
+        self,
+        monitor: ScannerMonitor,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+    ) -> None:
+        for _ in range(200):
+            mock_transport.queue_response(_make_glg_response())
+        monitor.start()
+        assert wait_until(lambda: monitor.is_running, timeout=1.0)
+        # No explicit stop() here — the fixture's try/finally teardown must
+        # stop the thread even though this test never calls monitor.stop().

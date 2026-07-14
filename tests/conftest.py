@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 
+from uniden_scanner.monitor import MonitorConfig, ScannerMonitor
 from uniden_scanner.scanner import Scanner
 from uniden_scanner.transport import MockTransport
 
@@ -91,3 +92,13 @@ def scanner_in_prg(scanner: Scanner, mock_transport: MockTransport) -> Scanner:
     scanner._enter_program_mode()
     mock_transport.reset()
     return scanner
+
+
+@pytest.fixture
+def monitor(scanner: Scanner) -> Iterator[ScannerMonitor]:
+    """ScannerMonitor with a fast poll interval; guaranteed stopped on teardown."""
+    m = ScannerMonitor(scanner, config=MonitorConfig(poll_interval=0.01))
+    try:
+        yield m
+    finally:
+        m.stop()
