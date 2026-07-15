@@ -9,6 +9,8 @@ import serial as serial_module
 from uniden_scanner.exceptions import ConnectionLostError, TransportError
 from uniden_scanner.transport import MockTransport, SerialTransport, Transport
 
+from .conftest import FakeSerial
+
 
 class TestMockTransport:
     def test_initially_closed(self) -> None:
@@ -143,6 +145,23 @@ class TestFakeSerialFixture:
         transport.open()
         assert len(fake_serials) == 1
         assert transport.is_open
+
+    def test_read_until_without_size_is_backward_compatible(self) -> None:
+        fs = FakeSerial()
+        assert fs.read_until(b"\r") == b"MDL,BC125AT\r"
+        assert fs.read_until_sizes == [None]
+
+    def test_read_until_records_size(self) -> None:
+        fs = FakeSerial()
+        fs.read_until(b"\r", 64)
+        assert fs.read_until_sizes == [64]
+
+    def test_reset_input_buffer_increments_counter(self) -> None:
+        fs = FakeSerial()
+        assert fs.reset_input_buffer_calls == 0
+        fs.reset_input_buffer()
+        fs.reset_input_buffer()
+        assert fs.reset_input_buffer_calls == 2
 
 
 class TestSerialTransportConnectionLost:

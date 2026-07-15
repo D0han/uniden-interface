@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -22,16 +23,22 @@ class FakeSerial:
         self.read_exc: Exception | None = None
         self.close_exc: Exception | None = None
         self.written: list[bytes] = []
+        self.read_until_sizes: list[int | None] = []
+        self.reset_input_buffer_calls = 0
 
     def write(self, data: bytes) -> None:
         if self.write_exc:
             raise self.write_exc
         self.written.append(data)
 
-    def read_until(self, terminator: bytes) -> bytes:
+    def read_until(self, terminator: bytes, size: int | None = None) -> bytes:
+        self.read_until_sizes.append(size)
         if self.read_exc:
             raise self.read_exc
         return b"MDL,BC125AT\r"
+
+    def reset_input_buffer(self) -> None:
+        self.reset_input_buffer_calls += 1
 
     def close(self) -> None:
         if self.close_exc:
@@ -102,3 +109,24 @@ def monitor(scanner: Scanner) -> Iterator[ScannerMonitor]:
         yield m
     finally:
         m.stop()
+
+
+@pytest.fixture
+def lock_probe() -> Callable[..., bool]:
+    """True iff *lock* is acquirable from a fresh thread within *timeout*."""
+
+    def _probe(lock: Any, timeout: float = 1.0) -> bool:
+        result: dict[str, bool] = {}
+
+        def run() -> None:
+            got = lock.acquire(timeout=timeout)
+            result["acquired"] = got
+            if got:
+                lock.release()
+
+        t = threading.Thread(target=run)
+        t.start()
+        t.join(timeout + 1.0)
+        return result.get("acquired", False)
+
+    return _probe
