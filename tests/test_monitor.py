@@ -1074,6 +1074,32 @@ class TestOnMonitorStopped:
         reason = callback.call_args[0][0]
         assert reason is None
 
+    def test_stop_mid_transmission_finalizes_and_reports_clean_stop(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(300):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="Police", chan="42")
+            )
+        ended: list[TransmissionEvent] = []
+        stopped_reason: list[Exception | None] = []
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.on_monitor_stopped = lambda r: stopped_reason.append(r)
+        monitor.start()
+        try:
+            assert wait_until(lambda: monitor.current_transmission is not None, timeout=2.0)
+            monitor.stop()
+        finally:
+            monitor.stop()
+        assert len(ended) == 1
+        assert ended[0].ended_at is not None
+        assert ended[0].is_active is False
+        assert monitor.current_transmission is None
+        assert stopped_reason == [None]
+
     def test_unset_callback_does_not_break_shutdown(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
