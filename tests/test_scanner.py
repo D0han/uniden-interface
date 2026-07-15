@@ -136,11 +136,11 @@ class TestProgramMode:
 
     def test_ensure_lazy(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("PRG,OK")
-        mock_transport.queue_response("BLT,AO")
+        mock_transport.queue_response("BLT,AF")
         scanner.get_backlight()
         assert scanner._in_program_mode
         # Second call should not send PRG again
-        mock_transport.queue_response("BLT,AF")
+        mock_transport.queue_response("BLT,AO")
         scanner.get_backlight()
         sent = mock_transport.get_sent()
         assert sent.count("PRG") == 1
@@ -194,8 +194,8 @@ class TestProgramModeConcurrency:
         scanner = Scanner(mock_transport)
         mock_transport.read_gate = threading.Event()
         mock_transport.queue_response("PRG,OK")
-        mock_transport.queue_response("BLT,AO")
-        mock_transport.queue_response("BLT,AO")
+        mock_transport.queue_response("BLT,AF")
+        mock_transport.queue_response("BLT,AF")
 
         results: list[BacklightMode] = []
         errors: list[BaseException] = []
@@ -243,7 +243,7 @@ class TestProgramModeConcurrency:
         mock_transport.reset()
 
         mock_transport.read_gate = threading.Event()
-        mock_transport.queue_response("BLT,AO")
+        mock_transport.queue_response("BLT,AF")
         mock_transport.queue_response("EPG,OK")
 
         results: list[BacklightMode] = []

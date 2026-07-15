@@ -300,7 +300,7 @@ class TestSnapshotRestore:
         mock.queue_response("PRG,OK")  # snapshot() enters program mode up front
         mock.queue_response("VOL,8")  # volume
         mock.queue_response("SQL,3")  # squelch
-        mock.queue_response("BLT,AO")  # backlight
+        mock.queue_response("BLT,AF")  # backlight
         mock.queue_response("CNT,8")  # contrast
         mock.queue_response("BSV,14")  # charge time
         mock.queue_response("KBP,0,1")  # keypad

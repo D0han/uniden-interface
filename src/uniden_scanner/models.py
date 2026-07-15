@@ -18,8 +18,18 @@ class Modulation(enum.StrEnum):
 
 
 class BacklightMode(enum.StrEnum):
-    ALWAYS_OFF = "AO"
-    ALWAYS_ON = "AF"
+    """Backlight behavior for the scanner's screen.
+
+    Wire values AO/AF match bc125at-perl and bc125py (AO = Always On,
+    AF = Always oFf) rather than a literal reading of the member names.
+    This mapping is still pending one on-hardware confirmation: set
+    ALWAYS_OFF via the CLI and confirm the physical screen goes dark.
+    If hardware disagrees, revert this mapping (and the paired pinning
+    test below) in one commit.
+    """
+
+    ALWAYS_OFF = "AF"
+    ALWAYS_ON = "AO"
     KEYPRESS = "KY"
     SQUELCH = "SQ"
     KEY_AND_SQUELCH = "KS"

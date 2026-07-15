@@ -6,6 +6,7 @@ import pytest
 
 from uniden_scanner.exceptions import CommandError
 from uniden_scanner.models import (
+    BacklightMode,
     Channel,
     CloseCallMode,
     CloseCallSettings,
@@ -26,6 +27,17 @@ from uniden_scanner.models import (
     find_channels_by_frequency,
     find_channels_in_range,
 )
+
+
+class TestBacklightMode:
+    def test_wire_values_match_reference_implementations(self) -> None:
+        """Pins AO=Always On / AF=Always oFf per bc125at-perl and bc125py.
+
+        Flip this test (and the BacklightMode wire values in models.py) if
+        an on-hardware check shows the mapping is inverted.
+        """
+        assert BacklightMode.ALWAYS_OFF.value == "AF"
+        assert BacklightMode.ALWAYS_ON.value == "AO"
 
 
 class TestFrequency:
