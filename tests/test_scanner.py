@@ -30,6 +30,7 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
+    ScannerSnapshot,
     SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
@@ -1102,6 +1103,117 @@ class TestSnapshotRestore:
             scanner_in_prg.restore(snap)
 
         mock_upload.assert_not_called()
+
+    def test_snapshot_include_channels_enters_and_exits_program_mode_exactly_once(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Regression for the bug where download ran after program_mode() had
+        already exited: _ensure_program_mode() inside download_all_channels
+        would silently re-enter PM with no matching exit, permanently
+        stranding the scanner in program mode.
+        """
+        channels = [Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"))]
+
+        def fake_download(
+            progress_callback: Callable[[int, int], None] | None = None,
+        ) -> list[Channel]:
+            scanner._ensure_program_mode()
+            return channels
+
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+
+        with (
+            patch.object(scanner, "get_volume", return_value=8),
+            patch.object(scanner, "get_squelch", return_value=3),
+            patch.object(scanner, "get_backlight", return_value=BacklightMode.ALWAYS_OFF),
+            patch.object(scanner, "get_contrast", return_value=8),
+            patch.object(scanner, "get_charge_time", return_value=14),
+            patch.object(scanner, "get_keypad", return_value=KeypadSettings()),
+            patch.object(scanner, "get_priority", return_value=PriorityMode.OFF),
+            patch.object(scanner, "get_weather_alert", return_value=False),
+            patch.object(scanner, "get_search_settings", return_value=SearchSettings()),
+            patch.object(scanner, "get_close_call", return_value=CloseCallSettings()),
+            patch.object(scanner, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(scanner, "get_service_search_group", return_value=ServiceSearchGroup()),
+            patch.object(scanner, "get_custom_search_group", return_value=CustomSearchGroup()),
+            patch.object(scanner, "get_custom_search_range", return_value=CustomSearchRange()),
+            patch.object(scanner, "download_all_channels", side_effect=fake_download),
+        ):
+            snap = scanner.snapshot(include_channels=True)
+
+        assert snap.channels == channels
+        sent = mock_transport.get_sent()
+        assert sum(1 for cmd in sent if cmd.startswith("PRG")) == 1
+        assert sum(1 for cmd in sent if cmd.startswith("EPG")) == 1
+        assert scanner._in_program_mode is False
+
+        # Regression: scanning actually resumed — a GLG right after succeeds
+        # instead of the scanner being stuck in remote/program mode.
+        mock_transport.queue_response("GLG,,,,,,,,,,,")
+        status = scanner.get_status()
+        assert status.is_scanning is True
+
+    def test_restore_with_channels_enters_and_exits_program_mode_exactly_once(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"))]
+        snap = ScannerSnapshot(
+            volume=8,
+            squelch=3,
+            backlight=BacklightMode.ALWAYS_OFF,
+            contrast=8,
+            charge_time=14,
+            keypad=KeypadSettings(),
+            priority=PriorityMode.OFF,
+            weather_alert=False,
+            search_settings=SearchSettings(),
+            close_call=CloseCallSettings(),
+            channel_group=ScannerGroup(),
+            service_search_group=ServiceSearchGroup(),
+            custom_search_group=CustomSearchGroup(),
+            custom_search_ranges=[CustomSearchRange() for _ in range(10)],
+            channels=channels,
+        )
+
+        def fake_upload(
+            uploaded_channels: list[Channel],
+            skip_empty: bool = True,
+            progress_callback: Callable[[int, int], None] | None = None,
+        ) -> int:
+            scanner._ensure_program_mode()
+            return len(uploaded_channels)
+
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+
+        with (
+            patch.object(scanner, "set_volume"),
+            patch.object(scanner, "set_squelch"),
+            patch.object(scanner, "set_backlight"),
+            patch.object(scanner, "set_contrast"),
+            patch.object(scanner, "set_charge_time"),
+            patch.object(scanner, "set_keypad"),
+            patch.object(scanner, "set_priority"),
+            patch.object(scanner, "set_weather_alert"),
+            patch.object(scanner, "set_search_settings"),
+            patch.object(scanner, "set_close_call"),
+            patch.object(scanner, "set_channel_group"),
+            patch.object(scanner, "set_service_search_group"),
+            patch.object(scanner, "set_custom_search_group"),
+            patch.object(scanner, "set_custom_search_range"),
+            patch.object(scanner, "upload_channels", side_effect=fake_upload),
+        ):
+            scanner.restore(snap)
+
+        sent = mock_transport.get_sent()
+        assert sum(1 for cmd in sent if cmd.startswith("PRG")) == 1
+        assert sum(1 for cmd in sent if cmd.startswith("EPG")) == 1
+        assert scanner._in_program_mode is False
+
+        mock_transport.queue_response("GLG,,,,,,,,,,,")
+        status = scanner.get_status()
+        assert status.is_scanning is True
 
 
 # --- Import/Export ---

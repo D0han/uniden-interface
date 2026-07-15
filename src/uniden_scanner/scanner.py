@@ -431,8 +431,8 @@ class Scanner:
                 custom_search_group=self.get_custom_search_group(),
                 custom_search_ranges=[self.get_custom_search_range(i) for i in range(1, 11)],
             )
-        if include_channels:
-            snap.channels = self.download_all_channels(progress_callback)
+            if include_channels:
+                snap.channels = self.download_all_channels(progress_callback)
         return snap
 
     def restore(
@@ -457,10 +457,10 @@ class Scanner:
             self.set_custom_search_group(snap.custom_search_group)
             for sr in snap.custom_search_ranges:
                 self.set_custom_search_range(sr)
-        if snap.channels is not None:
-            self.upload_channels(
-                snap.channels, skip_empty=False, progress_callback=progress_callback
-            )
+            if snap.channels is not None:
+                self.upload_channels(
+                    snap.channels, skip_empty=False, progress_callback=progress_callback
+                )
 
     @contextmanager
     def monitoring_session(self, include_channels: bool = False) -> Iterator[Scanner]:
