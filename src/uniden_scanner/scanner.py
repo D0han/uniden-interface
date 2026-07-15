@@ -96,6 +96,7 @@ class Scanner:
     @classmethod
     def auto_connect(cls, port: str, timeout: float = 2.0) -> Scanner:
         """Probe the scanner at multiple baud rates and connect at the fastest working rate."""
+        found: int | None = None
         for baudrate in PROBE_BAUDRATES:
             transport = SerialTransport(port, baudrate, PROBE_TIMEOUT)
             try:
@@ -108,9 +109,12 @@ class Scanner:
             except (TransportError, CommandError, CommandNotAvailableError):
                 continue
             else:
-                return cls.connect(port, baudrate, timeout)
+                found = baudrate
+                break
             finally:
                 transport.close()
+        if found is not None:
+            return cls.connect(port, found, timeout)
         rates = ", ".join(str(r) for r in PROBE_BAUDRATES)
         raise TransportError(f"Could not auto-detect baudrate on {port} (tried {rates})")
 

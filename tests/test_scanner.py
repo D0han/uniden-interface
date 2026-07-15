@@ -35,8 +35,10 @@ from uniden_scanner.models import (
     SearchSettings,
     ServiceSearchGroup,
 )
-from uniden_scanner.scanner import Scanner
+from uniden_scanner.scanner import PROBE_BAUDRATES, Scanner
 from uniden_scanner.transport import MockTransport
+
+from .conftest import FakeSerial
 
 # --- Lifecycle ---
 
@@ -1558,6 +1560,57 @@ class TestAutoConnect:
 
         # Should only try once — no point trying other rates
         assert mock_cls.call_count == 1
+
+    def test_probe_transport_closed_before_real_connect_opens(
+        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The probe transport must be fully closed before connect() opens a new one.
+
+        A regression here (closing after the real connect is opened) would mean two
+        transports briefly held the same port open at once, which breaks exclusive-access
+        ports (Windows COM, single-client socket:// bridges).
+        """
+        close_snapshots: list[int] = []
+        original_close = FakeSerial.close
+
+        def tracking_close(self: FakeSerial) -> None:
+            close_snapshots.append(len(fake_serials))
+            original_close(self)
+
+        monkeypatch.setattr(FakeSerial, "close", tracking_close)
+
+        scanner = Scanner.auto_connect("/dev/test")
+
+        assert len(fake_serials) == 2
+        # Only the probe transport existed when it was closed — the real connect's
+        # transport had not been created (opened) yet.
+        assert close_snapshots == [1]
+        assert fake_serials[0].closed is True
+        assert scanner.baudrate == PROBE_BAUDRATES[0]
+
+    def test_all_baud_rates_fail_leaves_no_transport_open(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When every probe fails, TransportError lists all rates and nothing stays open."""
+        import serial as serial_module
+
+        created: list[FakeSerial] = []
+
+        def factory(*args: object, **kwargs: object) -> FakeSerial:
+            fs = FakeSerial()
+            fs.write_exc = serial_module.SerialException("no device")
+            created.append(fs)
+            return fs
+
+        monkeypatch.setattr("uniden_scanner.transport.serial_module.serial_for_url", factory)
+
+        with pytest.raises(TransportError, match="Could not auto-detect baudrate") as exc_info:
+            Scanner.auto_connect("/dev/test")
+
+        for rate in PROBE_BAUDRATES:
+            assert str(rate) in str(exc_info.value)
+        assert len(created) == len(PROBE_BAUDRATES)
+        assert all(fs.closed for fs in created)
 
 
 class TestBaudrateProperty:
