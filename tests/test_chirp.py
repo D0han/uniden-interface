@@ -21,6 +21,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 """
 
 
+@pytest.mark.filterwarnings("ignore:.*out of BC125AT range")
 class TestChirpImport:
     def test_basic_import(self):
         channels = import_chirp_csv(SAMPLE_CSV)
