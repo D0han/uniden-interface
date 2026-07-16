@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 _MAX_CONSECUTIVE_TIMEOUTS = 3
+_MAX_CONSECUTIVE_ERRORS = 10
 
 
 @dataclass(frozen=True)
@@ -178,6 +179,7 @@ class ScannerMonitor:
 
     def _run(self, stop_event: threading.Event) -> None:
         consecutive_timeouts = 0
+        consecutive_errors = 0
         reason: Exception | None = None
         while not stop_event.is_set():
             try:
@@ -202,12 +204,17 @@ class ScannerMonitor:
                 # Connection lost (GLG or PWR) — stop cleanly rather than crash the thread
                 reason = exc
                 break
-            except Exception:
+            except Exception as exc:
+                consecutive_errors += 1
                 _log.exception("Unexpected error in monitor poll cycle; skipping")
+                if consecutive_errors >= _MAX_CONSECUTIVE_ERRORS:
+                    reason = exc
+                    break
                 stop_event.wait(self._config.poll_interval)
                 continue
 
             consecutive_timeouts = 0
+            consecutive_errors = 0
             if rssi is not None:
                 status = dataclasses.replace(status, signal_strength=rssi)
 

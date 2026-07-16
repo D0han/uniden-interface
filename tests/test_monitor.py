@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from uniden_scanner.exceptions import ConnectionLostError, TransportError
+from uniden_scanner.exceptions import CommandError, ConnectionLostError, TransportError
 from uniden_scanner.models import (
     Modulation,
     ScannerStatus,
@@ -1313,6 +1313,58 @@ class TestOnMonitorStopped:
             assert monitor._thread.ident != old_ident[0]
             # Restarted thread is actually polling, not just alive.
             assert wait_until(lambda: len(mock_transport.get_sent()) >= 2, timeout=2.0)
+        finally:
+            monitor.stop()
+
+
+# ---------------------------------------------------------------------------
+# Consecutive unexpected-error cap (Commit E1)
+# ---------------------------------------------------------------------------
+
+
+class TestConsecutiveErrorCap:
+    def test_persistent_command_errors_break_monitor_after_cap(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(15):
+            mock_transport.queue_error(CommandError("desynced"))
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        callback = MagicMock()
+        monitor.on_monitor_stopped = callback
+        with caplog.at_level(logging.ERROR, logger="uniden_scanner.monitor"):
+            monitor.start()
+            assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+        callback.assert_called_once()
+        reason = callback.call_args[0][0]
+        assert isinstance(reason, CommandError)
+
+        exception_logs = [
+            rec for rec in caplog.records if "Unexpected error in monitor poll cycle" in rec.message
+        ]
+        # Capped at _MAX_CONSECUTIVE_ERRORS (10), not unbounded despite 15 queued.
+        assert len(exception_logs) == 10
+
+    def test_transient_command_error_then_success_keeps_running(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_error(CommandError("blip"))
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        try:
+            assert wait_until(lambda: len(mock_transport.get_sent()) >= 10, timeout=2.0)
+            assert monitor.is_running
         finally:
             monitor.stop()
 
