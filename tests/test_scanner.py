@@ -273,6 +273,70 @@ class TestProgramModeConcurrency:
         # BLT must complete in full before EPG is ever sent.
         assert mock_transport.get_sent() == ["BLT", "EPG"]
 
+    def test_program_mode_refcount_survives_overlapping_contexts(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+    ) -> None:
+        """Two threads with OVERLAPPING program_mode() contexts must send
+        exactly one EPG, sent only once the LAST (not the first) context
+        exits — a boolean `entered` flag would send EPG when T1 exits
+        (stranding T2 mid-body) and then never send a final EPG at all
+        when T2 exits, since T2's own `entered` was False.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response("PRG,OK")
+
+        t1_entered = threading.Event()
+        t1_may_exit = threading.Event()
+        t1_exited = threading.Event()
+        errors: list[BaseException] = []
+
+        def t1_run() -> None:
+            try:
+                with scanner.program_mode():
+                    t1_entered.set()
+                    t1_may_exit.wait(timeout=5.0)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                t1_exited.set()
+
+        def t2_run() -> None:
+            try:
+                assert wait_until(lambda: t1_entered.is_set(), timeout=2.0)
+                with scanner.program_mode():
+                    # Refcount now 2 — release T1 and wait for its exit
+                    # (refcount 2 -> 1) before doing anything else.
+                    t1_may_exit.set()
+                    assert wait_until(lambda: t1_exited.is_set(), timeout=2.0)
+                    # T1's exit must NOT have sent EPG — depth is still 1.
+                    assert "EPG" not in mock_transport.get_sent()
+                    mock_transport.queue_response("CNT,8")
+                    assert scanner.get_contrast() == 8
+                    mock_transport.queue_response("EPG,OK")
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        t1 = threading.Thread(target=t1_run)
+        t2 = threading.Thread(target=t2_run)
+        t1.start()
+        assert wait_until(lambda: t1_entered.is_set(), timeout=2.0)
+        t2.start()
+        t1.join(timeout=3.0)
+        t2.join(timeout=3.0)
+
+        assert errors == []
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+        assert sent.count("EPG") == 1
+        assert scanner._in_program_mode is False
+
+        mock_transport.queue_response("GLG,,,,,,,,,,,")
+        status = scanner.get_status()
+        assert status.is_scanning is True
+
 
 # --- Non-program-mode commands ---
 
@@ -951,6 +1015,40 @@ class TestBulkOperations:
         assert progress_calls[0] == (1, 500)
         assert progress_calls[-1] == (500, 500)
 
+    def test_download_all_channels_survives_mid_loop_exit_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """A concurrent (or callback-driven) exit_program_mode() mid-loop
+        must not abort the download: each CIN now goes through
+        _program_execute, which transparently re-enters program mode.
+
+        With the old bare _execute("CIN", ...) loop, channel 2's CIN would
+        return NG (CommandNotAvailableError) once program mode is exited
+        after channel 1.
+        """
+        # Response order mirrors the real interleaving: PRG (initial entry),
+        # CIN,1 (channel 1), then the progress callback's exit_program_mode()
+        # fires EPG before channel 2's _program_execute re-enters with PRG.
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("CIN,1,,00000000,AUTO,0,2,0,0")
+        mock_transport.queue_response("EPG,OK")
+        mock_transport.queue_response("PRG,OK")
+        for i in range(2, 501):
+            mock_transport.queue_response(f"CIN,{i},,00000000,AUTO,0,2,0,0")
+
+        def progress(done: int, total: int) -> None:
+            if done == 1:
+                scanner.exit_program_mode()
+
+        channels = scanner.download_all_channels(progress_callback=progress)
+
+        assert len(channels) == 500
+        assert channels[0].index == 1
+        assert channels[499].index == 500
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 2
+        assert sent.count("EPG") == 1
+
     def test_upload_channels(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         channels = [
             Channel(
@@ -1143,7 +1241,15 @@ class TestSnapshotRestore:
     def test_snapshot_include_channels_and_restore_round_trip(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
+        """scanner_in_prg enters program mode directly via _enter_program_mode(),
+        bypassing program_mode()'s depth counter (_pm_depth stays 0). Each of
+        snapshot()/restore()'s own program_mode() context therefore owns its
+        full enter/exit lifecycle independently — one EPG at the end of
+        snapshot(), one PRG+EPG pair for restore() (which re-enters, since
+        snapshot()'s exit already left program mode).
+        """
         channels = [Channel(index=1, name="Test", frequency=Frequency.from_mhz("155.3125"))]
+        mock_transport.queue_response("EPG,OK")
         with (
             patch.object(scanner_in_prg, "get_volume", return_value=8),
             patch.object(scanner_in_prg, "get_squelch", return_value=3),
@@ -1174,7 +1280,10 @@ class TestSnapshotRestore:
         assert snap.channels == channels
         assert len(snap.custom_search_ranges) == 10
         mock_download.assert_called_once_with(None)
-        assert mock_transport.get_sent() == []
+        assert mock_transport.get_sent() == ["EPG"]
+        mock_transport.reset()
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
 
         with (
             patch.object(scanner_in_prg, "set_volume") as mock_set_volume,
@@ -1197,11 +1306,16 @@ class TestSnapshotRestore:
 
         mock_set_volume.assert_called_once_with(8)
         mock_upload.assert_called_once_with(channels, skip_empty=False, progress_callback=None)
-        assert mock_transport.get_sent() == []
+        assert mock_transport.get_sent() == ["PRG", "EPG"]
 
     def test_snapshot_without_channels_skips_download_and_restore_skips_upload(
-        self, scanner_in_prg: Scanner
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
+        # scanner_in_prg enters via _enter_program_mode() directly, bypassing
+        # program_mode()'s depth counter — snapshot()'s own context therefore
+        # exits program mode (EPG) at the end, and restore() re-enters (PRG)
+        # then exits again (EPG). See test_snapshot_include_channels_and_restore_round_trip.
+        mock_transport.queue_response("EPG,OK")
         with (
             patch.object(scanner_in_prg, "get_volume", return_value=8),
             patch.object(scanner_in_prg, "get_squelch", return_value=3),
@@ -1229,6 +1343,8 @@ class TestSnapshotRestore:
 
         assert snap.channels is None
         mock_download.assert_not_called()
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
 
         with (
             patch.object(scanner_in_prg, "set_volume"),

@@ -91,6 +91,7 @@ class Scanner:
         self._transport = transport
         self._protocol = ProtocolHandler(transport)
         self._in_program_mode = False
+        self._pm_depth = 0
         self._lock = threading.RLock()
         self._in_lost_callback = False
         self.on_connection_lost: Callable[[TransportError], None] | None = None
@@ -233,29 +234,40 @@ class Scanner:
     def program_mode(self) -> Iterator[Scanner]:
         """Context manager for explicit program mode batching.
 
-        Idempotent and state-restoring: if the scanner is already in
-        program mode when entered, this call does not exit program mode
-        on close — only the call that actually entered it does. The lock
-        is held only for the enter/exit bookkeeping, not across the
-        yielded body, so a long-running body doesn't block other threads'
-        unrelated commands.
+        Reentrant across overlapping callers via a depth counter: program
+        mode is only exited (EPG sent) when the last overlapping
+        ``program_mode()`` context exits, so two threads with overlapping
+        contexts can't cause the scanner to drop out of program mode while
+        one of them is still relying on it. The lock is held only for the
+        enter/exit bookkeeping, not across the yielded body, so a
+        long-running body doesn't block other threads' unrelated commands.
         """
         with self._lock:
-            entered = not self._in_program_mode
+            self._pm_depth += 1
             self._enter_program_mode()
         try:
             yield self
         finally:
-            if entered:
-                self._exit_program_mode()
+            with self._lock:
+                self._pm_depth -= 1
+                if self._pm_depth == 0:
+                    self._exit_program_mode()
 
     def exit_program_mode(self) -> None:
         """Exit program mode if currently in it, resuming normal scanning.
 
         For callers who only used a single program-mode getter/setter and
         want to resume scanning without closing the connection.
+
+        This is an unconditional force-exit: it resets the ``program_mode()``
+        depth counter to zero, so it is incompatible with any currently open
+        (overlapping) ``program_mode()`` context — a caller with an open
+        context that later exits will find program mode already gone and
+        won't re-enter it.
         """
-        self._exit_program_mode()
+        with self._lock:
+            self._exit_program_mode()
+            self._pm_depth = 0
 
     # --- Non-program-mode commands ---
 
@@ -709,10 +721,9 @@ class Scanner:
         self, progress_callback: Callable[[int, int], None] | None = None
     ) -> list[Channel]:
         """Download all 500 channels from the scanner."""
-        self._ensure_program_mode()
         channels: list[Channel] = []
         for i in range(1, 501):
-            fields = self._execute("CIN", [str(i)])
+            fields = self._program_execute("CIN", [str(i)])
             ch = Channel.from_wire_fields(fields)
             channels.append(ch)
             if progress_callback:
@@ -726,7 +737,6 @@ class Scanner:
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> int:
         """Upload channels to the scanner. Returns the number of channels written."""
-        self._ensure_program_mode()
         total = sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
         uploaded = 0
         for ch in channels:
@@ -739,7 +749,7 @@ class Scanner:
             if not ch.is_empty:
                 validate_frequency_range(ch.frequency.raw)
             try:
-                self._execute("CIN", ch.to_wire_params())
+                self._program_execute("CIN", ch.to_wire_params())
             except UnidenError as exc:
                 raise type(exc)(
                     f"channel {ch.index} ({uploaded} of {total} written): {exc}"
