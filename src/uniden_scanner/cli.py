@@ -295,27 +295,30 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
 @click.pass_context
 def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> None:
     """Upload channels from file (use '-' for stdin)."""
-    if input_file == "-":
-        text = click.get_text_stream("stdin").read()
-    elif not os.path.exists(input_file):
+    if input_file != "-" and not os.path.exists(input_file):
         raise click.BadParameter(f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'")
-    else:
-        with open(input_file, encoding="utf-8") as f:
-            text = f.read()
-    with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
-        if fmt == "csv":
-            channels = s.import_channels_csv(text)
-        elif fmt == "json":
-            channels = s.import_channels_json(text)
+    with _handle_errors(ctx.obj["port"], ctx.obj):
+        if input_file == "-":
+            text = click.get_text_stream("stdin").read()
         else:
-            channels = s.import_channels_chirp_csv(text)
+            with open(input_file, encoding="utf-8") as f:
+                text = f.read()
+        with _get_scanner(ctx) as s:
+            if fmt == "csv":
+                channels = s.import_channels_csv(text)
+            elif fmt == "json":
+                channels = s.import_channels_json(text)
+            else:
+                channels = s.import_channels_chirp_csv(text)
 
-        def progress(current: int, total: int) -> None:
-            click.echo(f"\rUploading {current}/{total}...", nl=False)
+            def progress(current: int, total: int) -> None:
+                click.echo(f"\rUploading {current}/{total}...", nl=False)
 
-        uploaded = s.upload_channels(channels, skip_empty=skip_empty, progress_callback=progress)
-        click.echo()
-        click.echo(f"Uploaded {uploaded} channels")
+            uploaded = s.upload_channels(
+                channels, skip_empty=skip_empty, progress_callback=progress
+            )
+            click.echo()
+            click.echo(f"Uploaded {uploaded} channels")
 
 
 @main.command()

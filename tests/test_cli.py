@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
@@ -150,6 +151,34 @@ class TestCLI:
             skip_empty=False,
             progress_callback=mock_scanner.upload_channels.call_args.kwargs["progress_callback"],
         )
+
+    def test_upload_directory_path_gives_clean_error(self) -> None:
+        """A directory passed as the input file must not dump a raw traceback."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            os.mkdir("a_directory")
+            result = runner.invoke(main, [*_T, "upload", "a_directory"])
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:")
+        assert "Traceback" not in result.output
+
+    def test_upload_binary_file_gives_clean_error(self) -> None:
+        """A non-UTF-8 file passed as CSV must not dump a raw traceback."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("binary.csv", "wb") as f:
+                f.write(bytes([0xFF, 0xFE, 0x00, 0x01]))
+            result = runner.invoke(main, [*_T, "upload", "binary.csv", "--format", "csv"])
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:")
+        assert "Traceback" not in result.output
+
+    def test_upload_missing_path_is_click_usage_error(self) -> None:
+        """A non-existent path still yields Click's BadParameter usage message."""
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "upload", "does_not_exist.csv"])
+        assert result.exit_code == 2
+        assert "does not exist" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_set(self, mock_connect: MagicMock) -> None:
