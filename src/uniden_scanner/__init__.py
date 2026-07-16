@@ -8,6 +8,7 @@ from uniden_scanner.exceptions import (
     ConnectionLostError,
     ProgramModeError,
     TransportError,
+    TransportTimeoutError,
     UnidenError,
     ValidationError,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "ServiceSearchGroup",
     "TransmissionEvent",
     "TransportError",
+    "TransportTimeoutError",
     "UnidenError",
     "ValidationError",
     "__version__",

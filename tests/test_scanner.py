@@ -1913,3 +1913,11 @@ class TestRawAccessValidation:
         mock_transport.queue_raw(b"\xff\xfe\r")
         with pytest.raises(CommandError, match="Non-ASCII"):
             scanner.send_raw("MDL\r")
+
+
+class TestPackageExports:
+    def test_transport_timeout_error_importable_from_package_root(self) -> None:
+        from uniden_scanner import TransportTimeoutError as PackageTransportTimeoutError
+
+        assert PackageTransportTimeoutError is TransportTimeoutError
+        assert "TransportTimeoutError" in __import__("uniden_scanner").__all__

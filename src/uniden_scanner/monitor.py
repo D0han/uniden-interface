@@ -102,6 +102,7 @@ class ScannerMonitor:
         self._last_status: ScannerStatus | None = None
         self._current_tx: TransmissionEvent | None = None
         self._debounce_since: float | None = None
+        self._debounce_closed_at: datetime | None = None
         self._rssi_samples: list[int] = []
 
         # User-assignable callbacks
@@ -260,6 +261,7 @@ class ScannerMonitor:
             # Transmission started
             if now_receiving and not was_receiving and self._current_tx is None:
                 self._debounce_since = None
+                self._debounce_closed_at = None
                 start_tx, start_cb = self._start_transmission(status)
                 if rssi is not None:
                     self._rssi_samples.append(rssi)
@@ -275,11 +277,13 @@ class ScannerMonitor:
                     # rather than merging them into one event.
                     hop_end_tx, hop_end_cb = self._finalize_transmission()
                     self._debounce_since = None
+                    self._debounce_closed_at = None
                     start_tx, start_cb = self._start_transmission(status)
                     if rssi is not None:
                         self._rssi_samples.append(rssi)
                 else:
                     self._debounce_since = None
+                    self._debounce_closed_at = None
                     if rssi is not None:
                         self._rssi_samples.append(rssi)
 
@@ -288,6 +292,7 @@ class ScannerMonitor:
                 if self._config.squelch_debounce > 0:
                     if self._debounce_since is None:
                         self._debounce_since = time.monotonic()
+                        self._debounce_closed_at = datetime.now(tz=timezone.utc)
                     elif time.monotonic() - self._debounce_since >= self._config.squelch_debounce:
                         end_tx, end_cb = self._finalize_transmission()
                 else:
@@ -335,12 +340,14 @@ class ScannerMonitor:
         if tx is None:
             return None, None
         now = datetime.now(tz=timezone.utc)
-        tx.ended_at = now
-        tx.duration_seconds = (now - tx.started_at).total_seconds()
+        ended = self._debounce_closed_at or now
+        tx.ended_at = ended
+        tx.duration_seconds = (ended - tx.started_at).total_seconds()
         if self._rssi_samples:
             tx.peak_signal_strength = max(self._rssi_samples)
             tx.mean_signal_strength = sum(self._rssi_samples) / len(self._rssi_samples)
         self._current_tx = None
         self._debounce_since = None
+        self._debounce_closed_at = None
         self._rssi_samples = []
         return tx, self.on_transmission_end

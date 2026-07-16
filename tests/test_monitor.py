@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -1206,6 +1206,56 @@ class TestMonitorBranchCoverage:
 
         assert len(ended) == 1
         assert monitor.current_transmission is None
+
+    def test_debounce_close_time_used_for_duration_not_expiry_time(
+        self, scanner: Scanner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """ended_at/duration_seconds must reflect when squelch actually
+        closed, not when the debounce window subsequently expired
+        (Finding 15 — debounce duration overstatement)."""
+        config = MonitorConfig(poll_interval=0.01, squelch_debounce=1.0)
+        monitor = ScannerMonitor(scanner, config)
+        ended: list[TransmissionEvent] = []
+        monitor.on_transmission_end = lambda e: ended.append(e)
+
+        receiving = ScannerStatus.from_glg_fields(
+            ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        )
+        scanning = ScannerStatus.from_glg_fields([])
+
+        fake_monotonic = [1000.0]
+        monkeypatch.setattr(time, "monotonic", lambda: fake_monotonic[0])
+
+        start_wall = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        close_wall = start_wall + timedelta(seconds=0.3)
+        fake_wall = [start_wall]
+
+        class FakeDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fake_wall[0]
+
+        monkeypatch.setattr("uniden_scanner.monitor.datetime", FakeDateTime)
+
+        monitor._process_status(receiving, None, None)
+        assert monitor.current_transmission is not None
+
+        # Squelch closes — this wall-clock moment is the true close time.
+        fake_monotonic[0] += 0.3
+        fake_wall[0] = close_wall
+        monitor._process_status(scanning, receiving, None)
+        assert ended == []
+
+        # Both clocks advance well past the debounce window before the next
+        # poll — expiry is detected much later than the actual close.
+        fake_monotonic[0] += 1.0
+        fake_wall[0] = close_wall + timedelta(seconds=1.0)
+        monitor._process_status(scanning, scanning, None)
+
+        assert len(ended) == 1
+        tx = ended[0]
+        assert tx.ended_at == close_wall
+        assert tx.duration_seconds == pytest.approx(0.3, abs=1e-6)
 
     def test_finalize_transmission_with_no_active_tx_is_noop(self, scanner: Scanner) -> None:
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))

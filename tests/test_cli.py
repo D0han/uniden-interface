@@ -939,6 +939,7 @@ class TestCLIErrors:
         assert "Error:" in result.output
         assert "Hint: Scanner did not respond" in result.output
         assert "connected via USB" not in result.output
+        assert "--timeout" not in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_transport_error_shows_usb_hint_for_device_path(
