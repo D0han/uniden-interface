@@ -310,9 +310,7 @@ class TestUploadJSON:
         with runner.isolated_filesystem():
             with open("channels.json", "w") as f:
                 f.write('{"channels": []}')
-            result = runner.invoke(
-                main, [*_T, "upload", "channels.json", "--format", "json"]
-            )
+            result = runner.invoke(main, [*_T, "upload", "channels.json", "--format", "json"])
 
         assert result.exit_code == 0
         mock_scanner.import_channels_json.assert_called_once()

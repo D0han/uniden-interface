@@ -88,7 +88,5 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
             raise ValidationError(f"CHIRP row {i}: {exc}") from exc
 
     if skipped:
-        _log.warning(
-            "CHIRP import: %d imported, %d skipped (out of range)", len(channels), skipped
-        )
+        _log.warning("CHIRP import: %d imported, %d skipped (out of range)", len(channels), skipped)
     return channels

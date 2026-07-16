@@ -822,9 +822,7 @@ class TestScannerMonitor:
         monitor.on_transmission_end = lambda e: ended.append(e)
         monitor.start()
         try:
-            assert wait_until(
-                lambda: len(started) >= 2 and len(ended) >= 2, timeout=2.0
-            )
+            assert wait_until(lambda: len(started) >= 2 and len(ended) >= 2, timeout=2.0)
         finally:
             monitor.stop()
 
@@ -1162,9 +1160,7 @@ class TestStopStartRace:
             monitor.stop()
 
         assert not any("did not stop" in rec.message for rec in caplog.records)
-        assert monitor.is_running == (
-            monitor._thread is not None and monitor._thread.is_alive()
-        )
+        assert monitor.is_running == (monitor._thread is not None and monitor._thread.is_alive())
         monitor.stop()
 
     def test_start_stop_stress_never_logs_did_not_stop(

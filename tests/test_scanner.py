@@ -906,9 +906,7 @@ class TestProgramCommands:
         scanner_in_prg.set_service_search_group(ssg)
         assert "SSG,1010101010" in mock_transport.get_sent()
 
-    def test_set_service_search_group_wrong_length_rejected(
-        self, scanner_in_prg: Scanner
-    ) -> None:
+    def test_set_service_search_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
         ssg = ServiceSearchGroup(groups=[True] * 11)
         with pytest.raises(ValidationError, match="exactly 10"):
             scanner_in_prg.set_service_search_group(ssg)
@@ -938,9 +936,7 @@ class TestProgramCommands:
         scanner_in_prg.set_custom_search_group(csg)
         assert "CSG,1111100000" in mock_transport.get_sent()
 
-    def test_set_custom_search_group_wrong_length_rejected(
-        self, scanner_in_prg: Scanner
-    ) -> None:
+    def test_set_custom_search_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
         csg = CustomSearchGroup(groups=[True])
         with pytest.raises(ValidationError, match="exactly 10"):
             scanner_in_prg.set_custom_search_group(csg)
@@ -2099,8 +2095,7 @@ class TestConnectionLostCallback:
             scanner.get_model()
         assert scanner._in_lost_callback is False
         assert any(
-            "on_connection_lost callback raised" in record.message
-            for record in caplog.records
+            "on_connection_lost callback raised" in record.message for record in caplog.records
         )
 
     def test_nested_callback_exception_is_suppressed(
@@ -2120,8 +2115,7 @@ class TestConnectionLostCallback:
             scanner_in_prg.set_contrast(5)
         assert scanner_in_prg._in_lost_callback is False
         assert any(
-            "on_connection_lost callback raised" in record.message
-            for record in caplog.records
+            "on_connection_lost callback raised" in record.message for record in caplog.records
         )
 
 

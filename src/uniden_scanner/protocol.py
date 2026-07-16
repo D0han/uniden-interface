@@ -81,9 +81,7 @@ class ProtocolHandler:
 
         if any(ord(c) < 0x20 or ord(c) == 0x7F for c in response):
             self.mark_drain()
-            raise CommandError(
-                f"Response for {command} contains control characters: {raw!r}"
-            )
+            raise CommandError(f"Response for {command} contains control characters: {raw!r}")
 
         fields = response.split(",")
 
@@ -97,9 +95,7 @@ class ProtocolHandler:
         elif len(fields[0]) == 3 and fields[0].isalpha() and fields[0].isupper():
             # Looks like a plausible command echo, but not the one we sent — possible desync.
             self.mark_drain()
-            raise CommandError(
-                f"Response for {command} echoes {fields[0]!r} — possible desync"
-            )
+            raise CommandError(f"Response for {command} echoes {fields[0]!r} — possible desync")
 
         # Check for NG (not available in current mode)
         if fields == ["NG"]:

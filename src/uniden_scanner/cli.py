@@ -81,9 +81,7 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
         yield
     except TransportTimeoutError as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
-        click.echo(
-            "Hint: Scanner did not respond — check power/cable and try again.", err=True
-        )
+        click.echo("Hint: Scanner did not respond — check power/cable and try again.", err=True)
         raise SystemExit(1) from None
     except TransportError as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)

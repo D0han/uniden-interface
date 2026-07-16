@@ -88,9 +88,7 @@ class TestFramingGuard:
         # injection) at the protocol layer, as defense-in-depth even though
         # scanner.py-level name validation is a separate guard.
         with pytest.raises(ValidationError, match="illegal framing character"):
-            protocol.execute(
-                "CIN", ["1", "Evil\rVOL,99", "01553125", "FM", "0", "2", "0", "0"]
-            )
+            protocol.execute("CIN", ["1", "Evil\rVOL,99", "01553125", "FM", "0", "2", "0", "0"])
         assert transport.get_sent() == []
 
 

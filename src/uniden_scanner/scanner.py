@@ -875,9 +875,7 @@ class Scanner:
         seen_indices: set[int] = set()
         for i, row in enumerate(reader, start=1):
             if len(channels) >= Scanner._MAX_CHANNELS:
-                _log.warning(
-                    "CSV import: truncated to %d channels (max)", Scanner._MAX_CHANNELS
-                )
+                _log.warning("CSV import: truncated to %d channels (max)", Scanner._MAX_CHANNELS)
                 break
             try:
                 ch = Channel(
@@ -920,9 +918,7 @@ class Scanner:
         """
         data: list[dict[str, Any]] = json.loads(json_text)
         if len(data) > Scanner._MAX_CHANNELS:
-            _log.warning(
-                "JSON import: truncated to %d channels (max)", Scanner._MAX_CHANNELS
-            )
+            _log.warning("JSON import: truncated to %d channels (max)", Scanner._MAX_CHANNELS)
             data = data[: Scanner._MAX_CHANNELS]
         channels: list[Channel] = []
         seen_indices: set[int] = set()

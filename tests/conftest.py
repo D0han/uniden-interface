@@ -70,9 +70,7 @@ def fake_serials(monkeypatch: pytest.MonkeyPatch) -> list[FakeSerial]:
 def wait_until() -> Callable[..., bool]:
     """Poll `predicate` until it returns truthy or `timeout` elapses."""
 
-    def _wait(
-        predicate: Callable[[], bool], timeout: float = 2.0, interval: float = 0.005
-    ) -> bool:
+    def _wait(predicate: Callable[[], bool], timeout: float = 2.0, interval: float = 0.005) -> bool:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if predicate():

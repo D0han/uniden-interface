@@ -143,8 +143,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
         )
         rows = "".join(
-            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
-            for i in range(600)
+            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n" for i in range(600)
         )
         with pytest.warns(UserWarning, match="truncated"):
             channels = import_chirp_csv(header + rows)
@@ -156,8 +155,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
         )
         rows = "".join(
-            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
-            for i in range(600)
+            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n" for i in range(600)
         )
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
