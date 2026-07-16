@@ -1963,6 +1963,73 @@ class TestConnectionLostCallback:
             scanner.send_raw("MDL\r")
         assert len(seen) == 1
 
+    def test_nested_call_defers_callback_until_lock_fully_released(
+        self,
+        scanner_in_prg: Scanner,
+        mock_transport: MockTransport,
+        lock_probe: Callable[..., bool],
+    ) -> None:
+        """set_contrast goes through _program_execute, which holds the lock
+
+        one frame deeper than the _execute call that raises. Pre-fix, the
+        callback fired while _program_execute's outer frame still held the
+        lock, so a fresh thread's probe would time out (False). Post-fix,
+        the callback is deferred until the outermost _locked() releases the
+        lock, so the probe succeeds (True).
+        """
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+        probe_results: list[bool] = []
+
+        def on_lost(exc: TransportError) -> None:
+            probe_results.append(lock_probe(scanner_in_prg._lock, timeout=1.0))
+
+        scanner_in_prg.on_connection_lost = on_lost
+        with pytest.raises(ConnectionLostError):
+            scanner_in_prg.set_contrast(5)
+        assert probe_results == [True]
+        assert scanner_in_prg._in_lost_callback is False
+
+    def test_callback_exception_is_suppressed_and_original_error_propagates(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        def on_lost(exc: TransportError) -> None:
+            raise ValueError("callback blew up")
+
+        scanner.on_connection_lost = on_lost
+        with caplog.at_level(logging.ERROR), pytest.raises(ConnectionLostError):
+            scanner.get_model()
+        assert scanner._in_lost_callback is False
+        assert any(
+            "on_connection_lost callback raised" in record.message
+            for record in caplog.records
+        )
+
+    def test_nested_callback_exception_is_suppressed(
+        self,
+        scanner_in_prg: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Same suppression contract, but via a nested (_program_execute) path."""
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        def on_lost(exc: TransportError) -> None:
+            raise ValueError("callback blew up")
+
+        scanner_in_prg.on_connection_lost = on_lost
+        with caplog.at_level(logging.ERROR), pytest.raises(ConnectionLostError):
+            scanner_in_prg.set_contrast(5)
+        assert scanner_in_prg._in_lost_callback is False
+        assert any(
+            "on_connection_lost callback raised" in record.message
+            for record in caplog.records
+        )
+
 
 class TestRawAccessValidation:
     """v1.1.1 security-hardening validation for execute_raw/send_raw (scanner.py:310-342)."""

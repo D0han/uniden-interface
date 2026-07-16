@@ -93,6 +93,10 @@ class Scanner:
         self._in_program_mode = False
         self._pm_depth = 0
         self._lock = threading.RLock()
+        self._lock_depth = 0
+        self._pending_lost: (
+            tuple[Callable[[ConnectionLostError], None], ConnectionLostError] | None
+        ) = None
         self._in_lost_callback = False
         self.on_connection_lost: Callable[[TransportError], None] | None = None
 
@@ -150,7 +154,7 @@ class Scanner:
         thread, and a poll in flight will instead surface as a broken
         connection via the monitor's ``on_monitor_stopped`` callback.
         """
-        with self._lock:
+        with self._locked():
             if self._in_program_mode:
                 try:
                     self._exit_program_mode()
@@ -159,33 +163,56 @@ class Scanner:
             if self._transport.is_open:
                 self._transport.close()
 
-    def _with_connection_lost(self, action: Callable[[], _T]) -> _T:
-        """Run *action* under the lock, deferring on_connection_lost until after release.
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Acquire the reentrant lock, tracking depth for deferred-callback firing.
 
-        Firing the callback after the lock is released avoids stalling other
-        threads (or deadlocking) if the callback itself calls back into the
-        scanner.  The reentrancy guard ensures a callback that re-enters
-        ``_execute`` on the same thread doesn't re-fire itself.
+        ``self._lock`` is an RLock, so nested acquisitions on the same thread
+        (e.g. ``_program_execute`` calling into ``_execute``) don't actually
+        free the lock until the outermost holder releases it. A pending
+        ``on_connection_lost`` callback is deferred until lock depth returns
+        to zero on this thread, and only fires AFTER the lock is fully
+        released — never while any frame on this thread still holds it.
         """
-        callback = None
-        lost: ConnectionLostError | None = None
-        with self._lock:
+        self._lock.acquire()
+        self._lock_depth += 1
+        try:
+            yield
+        finally:
+            self._lock_depth -= 1
+            fire = self._pending_lost if self._lock_depth == 0 else None
+            if fire is not None:
+                self._pending_lost = None
+            self._lock.release()  # release BEFORE firing — lock fully free
+            if fire is not None:
+                cb, lost = fire
+                try:
+                    cb(lost)
+                except Exception:
+                    _log.exception(
+                        "on_connection_lost callback raised; suppressing so the "
+                        "original ConnectionLostError propagates to the caller"
+                    )
+                finally:
+                    self._in_lost_callback = False
+
+    def _with_connection_lost(self, action: Callable[[], _T]) -> _T:
+        """Run *action* under the lock, deferring on_connection_lost until fully released.
+
+        The callback is recorded via ``_pending_lost`` and fires only when
+        ``_locked()`` unwinds to lock depth zero on this thread, after the
+        lock is entirely released — see ``_locked()``. The reentrancy guard
+        ensures a callback that re-enters ``_execute`` on the same thread
+        doesn't re-fire itself.
+        """
+        with self._locked():
             try:
                 return action()
             except ConnectionLostError as exc:
-                lost = exc
                 if self.on_connection_lost is not None and not self._in_lost_callback:
-                    callback = self.on_connection_lost
                     self._in_lost_callback = True
-        # Reached only on ConnectionLostError.
-        if callback is not None:
-            try:
-                callback(lost)
-            finally:
-                with self._lock:
-                    self._in_lost_callback = False
-        assert lost is not None
-        raise lost
+                    self._pending_lost = (self.on_connection_lost, exc)
+                raise
 
     def _execute(self, command: str, params: list[str] | None = None) -> list[str]:
         """Thread-safe command execution with connection-lost callback."""
@@ -195,7 +222,7 @@ class Scanner:
 
     def _enter_program_mode(self) -> None:
         """Idempotent, lock-atomic: no-op if already in program mode."""
-        with self._lock:
+        with self._locked():
             if self._in_program_mode:
                 return
             try:
@@ -206,7 +233,7 @@ class Scanner:
 
     def _exit_program_mode(self) -> None:
         """Idempotent, lock-atomic: no-op if not in program mode."""
-        with self._lock:
+        with self._locked():
             if not self._in_program_mode:
                 return
             self._execute("EPG")
@@ -214,7 +241,7 @@ class Scanner:
 
     def _ensure_program_mode(self) -> None:
         """Lazily enter program mode if not already in it, atomically."""
-        with self._lock:
+        with self._locked():
             if not self._in_program_mode:
                 self._enter_program_mode()
 
@@ -226,7 +253,7 @@ class Scanner:
         thread's ``program_mode()`` exit could interleave between the two
         and send the command outside program mode.
         """
-        with self._lock:
+        with self._locked():
             self._ensure_program_mode()
             return self._execute(command, params)
 
@@ -242,13 +269,13 @@ class Scanner:
         enter/exit bookkeeping, not across the yielded body, so a
         long-running body doesn't block other threads' unrelated commands.
         """
-        with self._lock:
+        with self._locked():
             self._pm_depth += 1
             self._enter_program_mode()
         try:
             yield self
         finally:
-            with self._lock:
+            with self._locked():
                 self._pm_depth -= 1
                 if self._pm_depth == 0:
                     self._exit_program_mode()
@@ -265,7 +292,7 @@ class Scanner:
         context that later exits will find program mode already gone and
         won't re-enter it.
         """
-        with self._lock:
+        with self._locked():
             self._exit_program_mode()
             self._pm_depth = 0
 
@@ -374,7 +401,7 @@ class Scanner:
 
         Useful after a connection drop in long-running monitoring sessions.
         """
-        with self._lock:
+        with self._locked():
             if self._in_program_mode:
                 self._in_program_mode = False
             if self._transport.is_open:
@@ -621,7 +648,7 @@ class Scanner:
         (200); the loop bound is a safety ceiling only — the sentinel
         (empty/``-1``/``00000000``) is the expected normal stop condition.
         """
-        with self._lock:
+        with self._locked():
             self._ensure_program_mode()
             frequencies: list[Frequency] = []
             for _ in range(self._MAX_LOCKOUT_FREQS + 1):
