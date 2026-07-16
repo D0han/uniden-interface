@@ -21,6 +21,7 @@ dev = [
     "pytest-timeout>=2.1",
     "mypy>=1.0",
     "ruff>=0.1.0",
+    "types-pyserial>=3.5",
 ]
 
 [project.scripts]

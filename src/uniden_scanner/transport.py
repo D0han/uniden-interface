@@ -72,7 +72,8 @@ class SerialTransport:
         if ser is None:
             raise TransportError("Transport not open")
         try:
-            return ser.read_until(terminator, max_bytes)
+            result: bytes = ser.read_until(terminator, max_bytes)
+            return result
         except serial_module.SerialException as e:
             raise ConnectionLostError(f"Read failed on {self._port}: {e}") from e
 
