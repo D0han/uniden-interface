@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -441,13 +441,13 @@ class TestSnapshotRestore:
 
 class TestTransmissionEvent:
     def test_is_active(self) -> None:
-        tx = TransmissionEvent(started_at=datetime.now(tz=timezone.utc))
+        tx = TransmissionEvent(started_at=datetime.now(tz=UTC))
         assert tx.is_active
-        tx.ended_at = datetime.now(tz=timezone.utc)
+        tx.ended_at = datetime.now(tz=UTC)
         assert not tx.is_active
 
     def test_default_values(self) -> None:
-        tx = TransmissionEvent(started_at=datetime.now(tz=timezone.utc))
+        tx = TransmissionEvent(started_at=datetime.now(tz=UTC))
         assert tx.frequency.is_empty
         assert tx.duration_seconds == 0.0
         assert tx.peak_signal_strength is None
@@ -1479,7 +1479,7 @@ class TestMonitorBranchCoverage:
         fake_monotonic = [1000.0]
         monkeypatch.setattr(time, "monotonic", lambda: fake_monotonic[0])
 
-        start_wall = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        start_wall = datetime(2026, 1, 1, tzinfo=UTC)
         close_wall = start_wall + timedelta(seconds=0.3)
         fake_wall = [start_wall]
 

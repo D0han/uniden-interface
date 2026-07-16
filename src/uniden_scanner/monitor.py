@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from uniden_scanner.exceptions import ConnectionLostError, TransportError, TransportTimeoutError
@@ -303,7 +303,7 @@ class ScannerMonitor:
                 if self._config.squelch_debounce > 0:
                     if self._debounce_since is None:
                         self._debounce_since = time.monotonic()
-                        self._debounce_closed_at = datetime.now(tz=timezone.utc)
+                        self._debounce_closed_at = datetime.now(tz=UTC)
                     elif time.monotonic() - self._debounce_since >= self._config.squelch_debounce:
                         end_tx, end_cb = self._finalize_transmission()
                 else:
@@ -334,7 +334,7 @@ class ScannerMonitor:
         """
         self._rssi_samples = []
         tx = TransmissionEvent(
-            started_at=datetime.now(tz=timezone.utc),
+            started_at=datetime.now(tz=UTC),
             frequency=status.frequency,
             modulation=status.modulation,
             ctcss_dcs=status.ctcss_dcs,
@@ -354,7 +354,7 @@ class ScannerMonitor:
         tx = self._current_tx
         if tx is None:
             return None, None
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         ended = self._debounce_closed_at or now
         tx.ended_at = ended
         tx.duration_seconds = (ended - tx.started_at).total_seconds()
