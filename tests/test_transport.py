@@ -196,6 +196,42 @@ class TestSerialTransportConnectionLost:
             transport.read_until(b"\r")
 
 
+class TestSerialTransportOpenErrors:
+    def test_malformed_url_value_error_becomes_transport_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def raise_value_error(*args: object, **kwargs: object) -> None:
+            raise ValueError("unknown protocol")
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", raise_value_error
+        )
+        transport = SerialTransport("sokcet://bad-url", 9600, 1.0)
+        with pytest.raises(TransportError, match="unknown protocol"):
+            transport.open()
+        assert not transport.is_open
+
+    def test_serial_exception_on_open_still_becomes_transport_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def raise_serial_exception(*args: object, **kwargs: object) -> None:
+            raise serial_module.SerialException("no such device")
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", raise_serial_exception
+        )
+        transport = SerialTransport("/dev/nonexistent", 9600, 1.0)
+        with pytest.raises(TransportError, match="no such device"):
+            transport.open()
+        assert not transport.is_open
+
+    def test_successful_open_unaffected(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
+        assert len(fake_serials) == 1
+
+
 class TestSerialTransportCloseOpen:
     def test_close_raising_still_clears_serial(self, fake_serials: list[object]) -> None:
         transport = SerialTransport("/dev/fake", 9600, 1.0)

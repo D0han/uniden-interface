@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from uniden_scanner.cli import main
@@ -998,6 +999,24 @@ class TestCLIErrors:
         assert result.exit_code == 1
         assert "Error:" in result.output
         assert "connected via USB" not in result.output
+
+    def test_malformed_transport_url_shows_transport_error_branch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def raise_value_error(*args: object, **kwargs: object) -> None:
+            raise ValueError("unknown protocol")
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", raise_value_error
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(
+            main, ["-p", "sokcet://127.0.0.1:54321", "-b", "9600", "info"]
+        )
+        assert result.exit_code == 1
+        assert "Error: Failed to open sokcet://127.0.0.1:54321" in result.output
+        assert "port: sokcet://127.0.0.1:54321" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_validation_error_no_hint(self, mock_connect: MagicMock) -> None:
