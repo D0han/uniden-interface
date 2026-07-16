@@ -18,6 +18,7 @@ from uniden_scanner.models import (
     Modulation,
     ScannerGroup,
     ScannerSnapshot,
+    ScannerStatus,
     SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
@@ -152,6 +153,16 @@ class TestChannel:
         with pytest.raises(CommandError):
             Channel.from_wire_fields(["1", "Police", "01553125"])
 
+    def test_from_wire_fields_non_numeric_frequency_raises_command_error(self) -> None:
+        fields = ["1", "Police", "NOTANUMBER", "FM", "0", "2", "0", "1"]
+        with pytest.raises(CommandError):
+            Channel.from_wire_fields(fields)
+
+    def test_from_wire_fields_unknown_modulation_raises_command_error(self) -> None:
+        fields = ["1", "Police", "01553125", "ZZ", "0", "2", "0", "1"]
+        with pytest.raises(CommandError):
+            Channel.from_wire_fields(fields)
+
 
 class TestScannerGroup:
     def test_default_all_enabled(self) -> None:
@@ -175,6 +186,10 @@ class TestScannerGroup:
     def test_from_wire_wrong_length_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
             ScannerGroup.from_wire("110011")
+
+    def test_from_wire_non_binary_chars_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            ScannerGroup.from_wire("11001100XX")
 
 
 class TestServiceSearchGroup:
@@ -239,6 +254,14 @@ class TestCloseCallSettings:
     def test_from_wire_fields_too_short_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
             CloseCallSettings.from_wire_fields(["1", "0", "0"])
+
+    def test_from_wire_fields_wrong_length_bands_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            CloseCallSettings.from_wire_fields(["1", "0", "0", "1011"])
+
+    def test_from_wire_fields_non_binary_bands_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            CloseCallSettings.from_wire_fields(["1", "0", "0", "1X110"])
 
 
 class TestSearchSettings:
@@ -310,6 +333,40 @@ class TestChannelDictConversion:
         assert d["frequency_mhz"] == "0"
         restored = channel_from_dict(d)
         assert restored.is_empty
+
+    def test_string_false_lockout_coerces_to_false(self) -> None:
+        d = {"index": 1, "frequency_raw": 0, "lockout": "false", "priority": "false"}
+        ch = channel_from_dict(d)
+        assert ch.lockout is False
+        assert ch.priority is False
+
+    def test_string_true_lockout_coerces_to_true(self) -> None:
+        d = {"index": 1, "frequency_raw": 0, "lockout": "true", "priority": "true"}
+        ch = channel_from_dict(d)
+        assert ch.lockout is True
+        assert ch.priority is True
+
+    def test_bool_lockout_unaffected(self) -> None:
+        d = {"index": 1, "frequency_raw": 0, "lockout": True, "priority": False}
+        ch = channel_from_dict(d)
+        assert ch.lockout is True
+        assert ch.priority is False
+
+
+class TestScannerStatusFromGlgFields:
+    def test_all_empty_means_scanning(self) -> None:
+        status = ScannerStatus.from_glg_fields(["", "", "", "", "", "", "", "", "", "", ""])
+        assert status.is_scanning
+
+    def test_garbled_frequency_raises_command_error(self) -> None:
+        fields = ["NOTANUMBER", "FM", "0", "0", "", "", "Police", "1", "0", "", "1"]
+        with pytest.raises(CommandError):
+            ScannerStatus.from_glg_fields(fields)
+
+    def test_garbled_channel_number_raises_command_error(self) -> None:
+        fields = ["01553125", "FM", "0", "0", "", "", "Police", "1", "0", "", "NOTANUMBER"]
+        with pytest.raises(CommandError):
+            ScannerStatus.from_glg_fields(fields)
 
 
 class TestChannelLookupUtilities:

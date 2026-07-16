@@ -329,6 +329,20 @@ class TestNonProgramCommands:
         with pytest.raises(CommandError):
             scanner.get_volume()
 
+    def test_get_volume_non_numeric_response_raises_command_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("VOL,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner.get_volume()
+
+    def test_get_squelch_non_numeric_response_raises_command_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("SQL,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner.get_squelch()
+
     def test_get_battery_level_garbled_response_returns_none_and_logs(
         self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -359,9 +373,30 @@ class TestProgramCommands:
         scanner_in_prg.set_backlight(BacklightMode.KEYPRESS)
         assert "BLT,KY" in mock_transport.get_sent()
 
+    def test_get_backlight_empty_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BLT")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_backlight()
+
+    def test_get_backlight_unknown_mode_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BLT,ZZ")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_backlight()
+
     def test_get_charge_time(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BSV,14")
         assert scanner_in_prg.get_charge_time() == 14
+
+    def test_get_charge_time_non_numeric_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BSV,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_charge_time()
 
     def test_set_charge_time(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("BSV,OK")
@@ -396,6 +431,20 @@ class TestProgramCommands:
         mock_transport.queue_response("PRI,OK")
         scanner_in_prg.set_priority(PriorityMode.ON)
         assert "PRI,1" in mock_transport.get_sent()
+
+    def test_get_priority_non_numeric_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRI,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_priority()
+
+    def test_get_priority_out_of_range_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRI,99")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_priority()
 
     def test_get_channel_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -562,6 +611,13 @@ class TestProgramCommands:
         freqs = scanner_in_prg.get_global_lockout_frequencies()
         assert freqs == []
 
+    def test_get_global_lockout_frequencies_garbled_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("GLF,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_global_lockout_frequencies()
+
     def test_get_global_lockout_frequencies_drains_past_old_cap(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -675,6 +731,20 @@ class TestProgramCommands:
         assert cc.alert_beep is True
         assert cc.alert_light is False
 
+    def test_get_close_call_wrong_length_bands_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CLC,1,1,0,1011")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_close_call()
+
+    def test_get_close_call_non_binary_bands_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CLC,1,1,0,1X110")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_close_call()
+
     def test_set_close_call(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CLC,OK")
         cc = CloseCallSettings(
@@ -787,9 +857,23 @@ class TestProgramCommands:
         scanner_in_prg.set_weather_alert(False)
         assert "WXS,0" in mock_transport.get_sent()
 
+    def test_get_weather_alert_empty_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("WXS")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_weather_alert()
+
     def test_get_contrast(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CNT,8")
         assert scanner_in_prg.get_contrast() == 8
+
+    def test_get_contrast_non_numeric_response_raises_command_error(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CNT,NOTANUMBER")
+        with pytest.raises(CommandError):
+            scanner_in_prg.get_contrast()
 
     def test_set_contrast(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("CNT,OK")

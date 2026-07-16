@@ -75,6 +75,15 @@ def _first(fields: list[str], cmd: str) -> str:
     return fields[0]
 
 
+def _parse_int(fields: list[str], cmd: str) -> int:
+    """Return the first response field parsed as int, raising CommandError if malformed."""
+    value = _first(fields, cmd)
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise CommandError(f"Malformed {cmd} response: {fields!r}") from exc
+
+
 class Scanner:
     """High-level interface to a Uniden BC125AT/UBC125XLT/UBC126AT scanner."""
 
@@ -263,7 +272,7 @@ class Scanner:
     def get_volume(self) -> int:
         """VOL — Get current volume level (0-15)."""
         fields = self._execute("VOL")
-        return int(_first(fields, "VOL"))
+        return _parse_int(fields, "VOL")
 
     def set_volume(self, level: int) -> None:
         """VOL,level — Set volume level (0-15)."""
@@ -273,7 +282,7 @@ class Scanner:
     def get_squelch(self) -> int:
         """SQL — Get current squelch level (0-15)."""
         fields = self._execute("SQL")
-        return int(_first(fields, "SQL"))
+        return _parse_int(fields, "SQL")
 
     def set_squelch(self, level: int) -> None:
         """SQL,level — Set squelch level (0-15)."""
@@ -497,7 +506,10 @@ class Scanner:
     def get_backlight(self) -> BacklightMode:
         """BLT — Get backlight mode."""
         fields = self._program_execute("BLT")
-        return BacklightMode(fields[0])
+        try:
+            return BacklightMode(_first(fields, "BLT"))
+        except ValueError as exc:
+            raise CommandError(f"Malformed BLT response: {fields!r}") from exc
 
     def set_backlight(self, mode: BacklightMode) -> None:
         """BLT,mode — Set backlight mode."""
@@ -506,7 +518,7 @@ class Scanner:
     def get_charge_time(self) -> int:
         """BSV — Get battery charge time in hours (1-16)."""
         fields = self._program_execute("BSV")
-        return int(_first(fields, "BSV"))
+        return _parse_int(fields, "BSV")
 
     def set_charge_time(self, hours: int) -> None:
         """BSV,hours — Set battery charge time (1-16)."""
@@ -529,7 +541,10 @@ class Scanner:
     def get_priority(self) -> PriorityMode:
         """PRI — Get priority mode."""
         fields = self._program_execute("PRI")
-        return PriorityMode(int(_first(fields, "PRI")))
+        try:
+            return PriorityMode(int(_first(fields, "PRI")))
+        except ValueError as exc:
+            raise CommandError(f"Malformed PRI response: {fields!r}") from exc
 
     def set_priority(self, mode: PriorityMode) -> None:
         """PRI,mode — Set priority mode."""
@@ -601,7 +616,10 @@ class Scanner:
                 fields = self._execute("GLF")
                 if not fields or fields[0] in ("", "00000000", "-1"):
                     break
-                raw = int(fields[0])
+                try:
+                    raw = int(fields[0])
+                except ValueError as exc:
+                    raise CommandError(f"Malformed GLF response: {fields!r}") from exc
                 if raw <= 0:
                     break
                 frequencies.append(Frequency(raw=raw))
@@ -661,7 +679,7 @@ class Scanner:
     def get_weather_alert(self) -> bool:
         """WXS — Get weather alert priority setting."""
         fields = self._program_execute("WXS")
-        return fields[0] == "1"
+        return _first(fields, "WXS") == "1"
 
     def set_weather_alert(self, enabled: bool) -> None:
         """WXS,flag — Set weather alert priority."""
@@ -670,7 +688,7 @@ class Scanner:
     def get_contrast(self) -> int:
         """CNT — Get display contrast (1-15)."""
         fields = self._program_execute("CNT")
-        return int(_first(fields, "CNT"))
+        return _parse_int(fields, "CNT")
 
     def set_contrast(self, level: int) -> None:
         """CNT,level — Set display contrast (1-15)."""

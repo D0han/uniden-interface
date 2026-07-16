@@ -136,17 +136,19 @@ class Channel:
         """Deserialize from CIN response fields (after command prefix stripped)."""
         if len(fields) < 8:
             raise CommandError(f"Malformed CIN response: {fields!r}")
-        raw_freq = int(fields[2])
-        return cls(
-            index=int(fields[0]),
-            name=fields[1],
-            frequency=Frequency(raw=raw_freq),
-            modulation=Modulation(fields[3]),
-            ctcss_dcs=int(fields[4]),
-            delay=Delay(int(fields[5])),
-            lockout=fields[6] == "1",
-            priority=fields[7] == "1",
-        )
+        try:
+            return cls(
+                index=int(fields[0]),
+                name=fields[1],
+                frequency=Frequency(raw=int(fields[2])),
+                modulation=Modulation(fields[3]),
+                ctcss_dcs=int(fields[4]),
+                delay=Delay(int(fields[5])),
+                lockout=fields[6] == "1",
+                priority=fields[7] == "1",
+            )
+        except (ValueError, IndexError) as exc:
+            raise CommandError(f"Malformed CIN response: {fields!r}") from exc
 
 
 def _parse_bitmask(wire: str, length: int | None = None) -> list[bool]:
@@ -157,6 +159,8 @@ def _parse_bitmask(wire: str, length: int | None = None) -> list[bool]:
     """
     if length is not None and len(wire) != length:
         raise CommandError(f"Malformed bitmask response: expected {length} chars, got {wire!r}")
+    if any(c not in "01" for c in wire):
+        raise CommandError(f"Malformed bitmask response: expected only 0/1 chars, got {wire!r}")
     return [c == "1" for c in wire]
 
 
@@ -234,7 +238,7 @@ class CloseCallSettings:
             mode=CloseCallMode(int(fields[0])),
             alert_beep=fields[1] == "1",
             alert_light=fields[2] == "1",
-            bands=_parse_bitmask(fields[3]),
+            bands=_parse_bitmask(fields[3], length=5),
             cc_override=fields[4] == "1" if len(fields) > 4 else False,
         )
 
@@ -310,6 +314,18 @@ def channel_to_dict(ch: Channel) -> dict[str, Any]:
     }
 
 
+def _as_bool(v: Any) -> bool:
+    """Coerce a JSON value to bool, treating stringy 'false'/'0'/'no' as False.
+
+    Matches the CSV import path's semantics so a JSON string ``"false"``
+    doesn't fall through Python's bare ``bool()`` truthiness and silently
+    enable lockout/priority.
+    """
+    if isinstance(v, str):
+        return v.lower() in ("true", "1", "yes")
+    return bool(v)
+
+
 def channel_from_dict(d: dict[str, Any]) -> Channel:
     """Create a Channel from a dict (as produced by channel_to_dict).
 
@@ -324,8 +340,8 @@ def channel_from_dict(d: dict[str, Any]) -> Channel:
         modulation=Modulation(d.get("modulation", "AUTO")),
         ctcss_dcs=int(d.get("ctcss_dcs", 0)),
         delay=Delay(int(d.get("delay", 2))),
-        lockout=d.get("lockout", False),
-        priority=d.get("priority", False),
+        lockout=_as_bool(d.get("lockout", False)),
+        priority=_as_bool(d.get("priority", False)),
     )
 
 
@@ -379,9 +395,6 @@ class ScannerStatus:
         def _field(idx: int) -> str:
             return fields[idx] if idx < len(fields) else ""
 
-        freq_str = _field(0)
-        freq = Frequency() if not freq_str else Frequency(raw=int(freq_str))
-
         mod_str = _field(1)
         try:
             mod = Modulation(mod_str) if mod_str else Modulation.AUTO
@@ -395,16 +408,21 @@ class ScannerStatus:
         mut_str = _field(8)
         chan_str = _field(10)
 
-        return cls(
-            frequency=freq,
-            modulation=mod,
-            attenuation=att_str == "1",
-            ctcss_dcs=int(ctcss_str) if ctcss_str else 0,
-            channel_name=name,
-            squelch_open=sql_str == "1",
-            muted=mut_str == "1",
-            channel_number=int(chan_str) if chan_str else 0,
-        )
+        try:
+            freq_str = _field(0)
+            freq = Frequency() if not freq_str else Frequency(raw=int(freq_str))
+            return cls(
+                frequency=freq,
+                modulation=mod,
+                attenuation=att_str == "1",
+                ctcss_dcs=int(ctcss_str) if ctcss_str else 0,
+                channel_name=name,
+                squelch_open=sql_str == "1",
+                muted=mut_str == "1",
+                channel_number=int(chan_str) if chan_str else 0,
+            )
+        except (ValueError, IndexError) as exc:
+            raise CommandError(f"Malformed GLG response: {fields!r}") from exc
 
 
 # --- Scanner state snapshot ---
