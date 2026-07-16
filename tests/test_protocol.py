@@ -167,6 +167,47 @@ class TestEchoMismatchDesync:
         assert result == ["UNEXPECTED", "data", "here"]
 
 
+class TestControlCharRejection:
+    def test_embedded_control_char_raises_command_error(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"MDL,BC125AT\x1b[2J\r")
+        with pytest.raises(CommandError, match="control characters"):
+            protocol.execute("MDL")
+
+    def test_control_char_response_never_reaches_field_parsing(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"MDL,BC125AT\x1b[2J\r")
+        with pytest.raises(CommandError):
+            result = protocol.execute("MDL")
+            assert result != ["BC125AT\x1b[2J"]
+
+    def test_control_char_response_sets_drain_flag(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"MDL,BC125AT\x1b[2J\r")
+        with pytest.raises(CommandError):
+            protocol.execute("MDL")
+        assert transport.reset_input_buffer_calls == 0
+
+        # A late tainted reply is already sitting in the buffer ahead of
+        # VOL's eventual real response.
+        transport.queue_response("MDL,STALE")
+        transport.queue_response("VOL,05")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["05"]
+
+    def test_clean_response_unaffected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("MDL,BC125AT")
+        result = protocol.execute("MDL")
+        assert result == ["BC125AT"]
+
+
 class TestStaleInputDrain:
     def test_no_drain_when_no_prior_timeout(
         self, transport: MockTransport, protocol: ProtocolHandler

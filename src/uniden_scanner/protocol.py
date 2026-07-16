@@ -78,6 +78,12 @@ class ProtocolHandler:
         except UnicodeDecodeError as exc:
             raise CommandError(f"Non-ASCII response for {command}: {raw!r}") from exc
 
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in response):
+            self.mark_drain()
+            raise CommandError(
+                f"Response for {command} contains control characters: {raw!r}"
+            )
+
         fields = response.split(",")
 
         # ERR response
