@@ -627,11 +627,15 @@ class Scanner:
 
     def lock_frequency(self, freq: Frequency) -> None:
         """LOF,freq — Add a frequency to the global lockout list."""
+        if freq.raw == 0:
+            raise ValidationError("lock/unlock frequency must be non-zero")
         validate_frequency_range(freq.raw)
         self._program_execute("LOF", [freq.wire_format])
 
     def unlock_frequency(self, freq: Frequency) -> None:
         """ULF,freq — Remove a frequency from the global lockout list."""
+        if freq.raw == 0:
+            raise ValidationError("lock/unlock frequency must be non-zero")
         validate_frequency_range(freq.raw)
         self._program_execute("ULF", [freq.wire_format])
 
@@ -674,6 +678,10 @@ class Scanner:
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
         validate_custom_search_index(search_range.index)
+        validate_frequency_range(search_range.lower.raw)
+        validate_frequency_range(search_range.upper.raw)
+        if search_range.lower.raw > search_range.upper.raw:
+            raise ValidationError("lower must be <= upper")
         self._program_execute("CSP", search_range.to_wire_params())
 
     def get_weather_alert(self) -> bool:
@@ -819,6 +827,9 @@ class Scanner:
         seen_indices: set[int] = set()
         for i, row in enumerate(reader, start=1):
             if len(channels) >= Scanner._MAX_CHANNELS:
+                _log.warning(
+                    "CSV import: truncated to %d channels (max)", Scanner._MAX_CHANNELS
+                )
                 break
             try:
                 ch = Channel(
@@ -835,6 +846,8 @@ class Scanner:
                 validate_channel_name(ch.name)
                 validate_delay(ch.delay)
                 validate_ctcss_dcs(ch.ctcss_dcs)
+                if not ch.is_empty:
+                    validate_frequency_range(ch.frequency.raw)
             except (KeyError, ValueError, decimal.InvalidOperation, ValidationError) as exc:
                 raise ValidationError(f"CSV row {i}: {exc}") from exc
             if ch.index in seen_indices:
@@ -859,6 +872,9 @@ class Scanner:
         """
         data: list[dict[str, Any]] = json.loads(json_text)
         if len(data) > Scanner._MAX_CHANNELS:
+            _log.warning(
+                "JSON import: truncated to %d channels (max)", Scanner._MAX_CHANNELS
+            )
             data = data[: Scanner._MAX_CHANNELS]
         channels: list[Channel] = []
         seen_indices: set[int] = set()
@@ -869,6 +885,8 @@ class Scanner:
                 validate_channel_name(ch.name)
                 validate_delay(ch.delay)
                 validate_ctcss_dcs(ch.ctcss_dcs)
+                if not ch.is_empty:
+                    validate_frequency_range(ch.frequency.raw)
             except (KeyError, TypeError, ValueError, ValidationError) as exc:
                 raise ValidationError(f"JSON entry {i}: {exc}") from exc
             if ch.index in seen_indices:

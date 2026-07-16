@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import warnings
 
 import pytest
 
@@ -126,7 +127,24 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
             for i in range(600)
         )
-        channels = import_chirp_csv(header + rows)
+        with pytest.warns(UserWarning, match="truncated"):
+            channels = import_chirp_csv(header + rows)
+        assert len(channels) == Scanner._MAX_CHANNELS
+
+    def test_channel_cap_warns_exactly_once(self):
+        header = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+        )
+        rows = "".join(
+            f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
+            for i in range(600)
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            channels = import_chirp_csv(header + rows)
+        truncation_warnings = [w for w in caught if "truncated" in str(w.message)]
+        assert len(truncation_warnings) == 1
         assert len(channels) == Scanner._MAX_CHANNELS
 
     def test_tsql_uses_ctone_freq(self):

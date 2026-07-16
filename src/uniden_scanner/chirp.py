@@ -27,6 +27,10 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
     skipped = 0
     for i, row in enumerate(reader, start=1):
         if len(channels) >= Scanner._MAX_CHANNELS:
+            warnings.warn(
+                f"CHIRP import: truncated to {Scanner._MAX_CHANNELS} channels (max)",
+                stacklevel=2,
+            )
             break
         try:
             name = (row.get("Name") or "")[:16]

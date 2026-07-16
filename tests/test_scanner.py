@@ -714,6 +714,20 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.unlock_frequency(Frequency(raw=9999999))  # above 512 MHz max
 
+    def test_lock_frequency_rejects_zero(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError, match="non-zero"):
+            scanner_in_prg.lock_frequency(Frequency(raw=0))
+        assert mock_transport.get_sent() == []
+
+    def test_unlock_frequency_rejects_zero(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError, match="non-zero"):
+            scanner_in_prg.unlock_frequency(Frequency(raw=0))
+        assert mock_transport.get_sent() == []
+
     def test_lock_frequency(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("LOF,OK")
         scanner_in_prg.lock_frequency(Frequency.from_mhz("155.3125"))
@@ -843,6 +857,30 @@ class TestProgramCommands:
         )
         scanner_in_prg.set_custom_search_range(csr)
         assert "CSP,1,00250000,05120000" in mock_transport.get_sent()
+
+    def test_set_custom_search_range_rejects_lower_greater_than_upper(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csr = CustomSearchRange(
+            index=1,
+            lower=Frequency.from_mhz("400.0000"),
+            upper=Frequency.from_mhz("100.0000"),
+        )
+        with pytest.raises(ValidationError, match="lower must be <= upper"):
+            scanner_in_prg.set_custom_search_range(csr)
+        assert mock_transport.get_sent() == []
+
+    def test_set_custom_search_range_rejects_out_of_band_bound(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csr = CustomSearchRange(
+            index=1,
+            lower=Frequency.from_mhz("25.0000"),
+            upper=Frequency(raw=9999999),
+        )
+        with pytest.raises(ValidationError):
+            scanner_in_prg.set_custom_search_range(csr)
+        assert mock_transport.get_sent() == []
 
     def test_get_weather_alert(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -1414,6 +1452,17 @@ class TestImportExport:
             scanner.import_channels_csv(csv_text)
         assert mock_transport.get_sent() == []
 
+    def test_csv_import_rejects_out_of_range_frequency(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,999.0,,FM,0,2,False,False\n"
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
     def test_csv_import_warns_on_duplicate_index(
         self, scanner: Scanner, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1467,6 +1516,16 @@ class TestImportExport:
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
 
+    def test_json_import_rejects_out_of_range_frequency(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        json_text = json.dumps(
+            [{"index": 1, "name": "Test", "frequency_raw": 9999999, "ctcss_dcs": 0}]
+        )
+        with pytest.raises(ValidationError):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
+
     def test_json_import_rejects_non_numeric_index(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -1477,25 +1536,35 @@ class TestImportExport:
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
 
-    def test_csv_import_truncates_at_500_channel_cap(self, scanner: Scanner) -> None:
+    def test_csv_import_truncates_at_500_channel_cap(
+        self, scanner: Scanner, caplog: pytest.LogCaptureFixture
+    ) -> None:
         header = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
         )
         # Row 501 has an out-of-range index (501) — never parsed since the cap
         # break happens before the row is read, so it can't trip validation.
         rows = "".join(f"{i},Ch{i},155.3125,,FM,0,2,False,False\n" for i in range(1, 502))
-        channels = scanner.import_channels_csv(header + rows)
+        with caplog.at_level(logging.WARNING):
+            channels = scanner.import_channels_csv(header + rows)
         assert len(channels) == 500
         assert channels[-1].index == 500
+        truncation_warnings = [r for r in caplog.records if "truncated" in r.message]
+        assert len(truncation_warnings) == 1
 
-    def test_json_import_truncates_at_500_channel_cap(self, scanner: Scanner) -> None:
+    def test_json_import_truncates_at_500_channel_cap(
+        self, scanner: Scanner, caplog: pytest.LogCaptureFixture
+    ) -> None:
         data = [
             {"index": i, "name": f"Ch{i}", "frequency_raw": 1553125, "ctcss_dcs": 0}
             for i in range(1, 502)
         ]
-        channels = scanner.import_channels_json(json.dumps(data))
+        with caplog.at_level(logging.WARNING):
+            channels = scanner.import_channels_json(json.dumps(data))
         assert len(channels) == 500
         assert channels[-1].index == 500
+        truncation_warnings = [r for r in caplog.records if "truncated" in r.message]
+        assert len(truncation_warnings) == 1
 
     def test_chirp_csv_import(self, scanner: Scanner) -> None:
         chirp_csv = (
