@@ -229,6 +229,14 @@ uniden-scanner backlight keypress
 
 Modes: `off`, `on`, `keypress`, `squelch`, `key-squelch`
 
+> **⚠ Unverified on hardware:** the wire values for `off`/`on` (`AF`/`AO`)
+> were swapped to match two independent reference implementations
+> (bc125at-perl, bc125py), which define `AO` = Always On and `AF` = Always
+> oFf — the opposite of this library's original mapping. This has **not**
+> yet been confirmed against a real scanner. If `backlight off` turns the
+> backlight on (or vice versa) on your device, please open an issue —
+> the fix is a one-line revert in `models.py`'s `BacklightMode` enum.
+
 ### `contrast [LEVEL]` — Get or set display contrast (1–15)
 
 ```bash
