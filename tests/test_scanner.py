@@ -1739,3 +1739,24 @@ class TestRawAccessValidation:
         resp = scanner.send_raw("MDL\r")
         assert resp == "MDL,BC125AT"
         assert mock_transport.get_sent() == ["MDL"]
+
+    def test_send_raw_incomplete_response_raises_timeout_and_marks_drain(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"MDL,BC125A")
+        with pytest.raises(TransportTimeoutError, match="Incomplete send_raw"):
+            scanner.send_raw("MDL\r")
+
+        # The stale partial reply sits ahead of the next command's real response.
+        mock_transport.queue_response("MDL,STALE")
+        mock_transport.queue_response("VOL,05")
+        resp = scanner.send_raw("VOL\r")
+        assert resp == "VOL,05"
+        assert mock_transport.reset_input_buffer_calls == 1
+
+    def test_send_raw_non_ascii_response_raises_command_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"\xff\xfe\r")
+        with pytest.raises(CommandError, match="Non-ASCII"):
+            scanner.send_raw("MDL\r")

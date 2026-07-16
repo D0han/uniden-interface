@@ -133,35 +133,38 @@ class TestResponseParsing:
             protocol.execute("MDL")
 
 
-class TestEchoMismatchWarning:
-    def test_plausible_echo_mismatch_logs_warning(
-        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
+class TestEchoMismatchDesync:
+    def test_plausible_echo_mismatch_raises_command_error(
+        self, transport: MockTransport, protocol: ProtocolHandler
     ) -> None:
         transport.queue_response("GLG,data,here")
-        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
-            result = protocol.execute("MDL")
-        assert result == ["GLG", "data", "here"]
-        assert "echoes 'GLG'" in caplog.text
-        assert "possible desync" in caplog.text
+        with pytest.raises(CommandError, match="echoes 'GLG'"):
+            protocol.execute("MDL")
 
-    def test_non_command_shaped_echo_logs_nothing(
-        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
+    def test_plausible_echo_mismatch_sets_drain_flag(
+        self, transport: MockTransport, protocol: ProtocolHandler
     ) -> None:
-        # First field isn't a plausible 3-letter uppercase command code — no warning.
+        transport.queue_response("GLG,data,here")
+        with pytest.raises(CommandError):
+            protocol.execute("MDL")
+        assert transport.reset_input_buffer_calls == 0
+
+        # A late GLG reply is already sitting in the buffer ahead of VOL's
+        # eventual real response.
+        transport.queue_response("GLG,STALE")
+        transport.queue_response("VOL,05")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["05"]
+
+    def test_non_command_shaped_echo_passes_through(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # First field isn't a plausible 3-letter uppercase command code — passthrough.
         transport.queue_response("UNEXPECTED,data,here")
-        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
-            result = protocol.execute("MDL")
+        result = protocol.execute("MDL")
         assert result == ["UNEXPECTED", "data", "here"]
-        assert caplog.text == ""
-
-    def test_matching_echo_logs_nothing(
-        self, transport: MockTransport, protocol: ProtocolHandler, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        transport.queue_response("MDL,BC125AT")
-        with caplog.at_level("WARNING", logger="uniden_scanner.protocol"):
-            result = protocol.execute("MDL")
-        assert result == ["BC125AT"]
-        assert caplog.text == ""
 
 
 class TestStaleInputDrain:

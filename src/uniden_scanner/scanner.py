@@ -397,9 +397,16 @@ class Scanner:
             raise ValidationError(f"send_raw payload contains non-ASCII characters: {exc}") from exc
 
         def _op() -> str:
+            self._protocol.drain_if_needed()  # layer 2: under lock, reads/clears _needs_drain
             self._transport.write(encoded)
             raw = self._transport.read_until(b"\r")
-            return raw.decode("ascii").strip()
+            if not raw.endswith(b"\r"):  # layer 1: partial/dead-peer read
+                self._protocol.mark_drain()  # layer 2: under lock, sets _needs_drain
+                raise TransportTimeoutError(f"Incomplete send_raw response: {raw!r}")
+            try:  # layer 3: bare UnicodeDecodeError -> CommandError
+                return raw.decode("ascii").strip()
+            except UnicodeDecodeError as exc:
+                raise CommandError(f"Non-ASCII send_raw response: {raw!r}") from exc
 
         return self._with_connection_lost(_op)
 

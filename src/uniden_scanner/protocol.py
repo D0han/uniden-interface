@@ -35,6 +35,14 @@ class ProtocolHandler:
         self._transport = transport
         self._needs_drain = False
 
+    def drain_if_needed(self) -> None:
+        if self._needs_drain:
+            self._transport.reset_input_buffer()
+            self._needs_drain = False
+
+    def mark_drain(self) -> None:
+        self._needs_drain = True
+
     def execute(self, command: str, params: list[str] | None = None) -> list[str]:
         """Send a command and parse the response.
 
@@ -55,9 +63,7 @@ class ProtocolHandler:
             parts.extend(params)
         wire = ",".join(parts) + "\r"
 
-        if self._needs_drain:
-            self._transport.reset_input_buffer()
-            self._needs_drain = False
+        self.drain_if_needed()
 
         self._transport.write(wire.encode("ascii"))
 
@@ -65,7 +71,7 @@ class ProtocolHandler:
         raw = self._transport.read_until(b"\r")
         if not raw.endswith(b"\r"):
             # Empty read (dead peer) and truncated/slow partial frames both land here.
-            self._needs_drain = True
+            self.mark_drain()
             raise TransportTimeoutError(f"Incomplete response for {command}: {raw!r}")
         try:
             response = raw.decode("ascii").strip()
@@ -83,8 +89,9 @@ class ProtocolHandler:
             fields = fields[1:]
         elif len(fields[0]) == 3 and fields[0].isalpha() and fields[0].isupper():
             # Looks like a plausible command echo, but not the one we sent — possible desync.
-            _log.warning(
-                "Response for %s echoes %r — possible desync", command, fields[0]
+            self.mark_drain()
+            raise CommandError(
+                f"Response for {command} echoes {fields[0]!r} — possible desync"
             )
 
         # Check for NG (not available in current mode)
