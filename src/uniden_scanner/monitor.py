@@ -124,8 +124,8 @@ class ScannerMonitor:
 
     def stop(self) -> None:
         """Stop the polling thread and wait for it to finish."""
-        self._stop_event.set()
         with self._lock:
+            self._stop_event.set()
             thread = self._thread
         if thread is None:
             return

@@ -1012,6 +1012,133 @@ class TestMonitorRobustness:
 
 
 # ---------------------------------------------------------------------------
+# stop()/start() atomicity: event-set and thread-capture under one lock hold
+# ---------------------------------------------------------------------------
+
+
+class _StopEventInterposer:
+    """Wraps a real Event; `set()` runs a hook on its first call before delegating.
+
+    Lets a test observe/act at the exact instant `stop()` sets the event,
+    without the monitor thread itself needing to know anything changed.
+    """
+
+    def __init__(self, event: threading.Event, on_first_set: Callable[[], None]) -> None:
+        self._event = event
+        self._on_first_set = on_first_set
+        self._fired = False
+
+    def set(self) -> None:
+        if not self._fired:
+            self._fired = True
+            self._on_first_set()
+        self._event.set()
+
+    def is_set(self) -> bool:
+        return self._event.is_set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._event.wait(timeout)
+
+    def clear(self) -> None:
+        self._event.clear()
+
+
+class TestStopStartRace:
+    def test_racing_start_blocks_until_stop_finishes_its_critical_section(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A start() racing in while stop() is mid-flight must not observe a
+        torn state: it has to wait for stop()'s event-set + thread-capture to
+        finish (both under one lock hold) before it can run at all."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(200):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.start()
+        assert wait_until(lambda: monitor.is_running, timeout=2.0)
+        original_thread = monitor._thread
+        assert original_thread is not None
+
+        racer_started = threading.Event()
+        racer_returned = threading.Event()
+
+        def racer() -> None:
+            racer_started.set()
+            monitor.start()  # should block on self._lock until stop() releases it
+            racer_returned.set()
+
+        def on_first_set() -> None:
+            t = threading.Thread(target=racer)
+            t.start()
+            assert racer_started.wait(timeout=1.0)
+            # Bounded grace period, not a wait for start() to complete: start()
+            # blocks on the same lock stop() is holding here, so waiting for
+            # completion would deadlock the test.
+            time.sleep(0.2)
+            assert not racer_returned.is_set(), (
+                "racing start() must not proceed until stop()'s critical "
+                "section (event-set + thread-capture) has released the lock"
+            )
+            t.join(timeout=5.0)
+
+        monitor._stop_event = _StopEventInterposer(monitor._stop_event, on_first_set)  # type: ignore[assignment]
+
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.monitor"):
+            monitor.stop()
+
+        assert not any("did not stop" in rec.message for rec in caplog.records)
+        assert monitor.is_running == (
+            monitor._thread is not None and monitor._thread.is_alive()
+        )
+        monitor.stop()
+
+    def test_start_stop_stress_never_logs_did_not_stop(
+        self,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Stress-test fallback: hammer start()/stop() from two threads and
+        assert the 5s-stall warning never fires. Complements the deterministic
+        interleave test above with a probabilistic guard across many races."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(4000):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.001))
+        iterations = 50
+
+        def starter() -> None:
+            for _ in range(iterations):
+                monitor.start()
+                time.sleep(0.001)
+
+        def stopper() -> None:
+            for _ in range(iterations):
+                monitor.stop()
+                time.sleep(0.001)
+
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.monitor"):
+            t1 = threading.Thread(target=starter)
+            t2 = threading.Thread(target=stopper)
+            t1.start()
+            t2.start()
+            t1.join(timeout=30.0)
+            t2.join(timeout=30.0)
+            monitor.stop()
+
+        assert not t1.is_alive()
+        assert not t2.is_alive()
+        assert not any("did not stop" in rec.message for rec in caplog.records)
+
+
+# ---------------------------------------------------------------------------
 # on_monitor_stopped lifecycle callback
 # ---------------------------------------------------------------------------
 
