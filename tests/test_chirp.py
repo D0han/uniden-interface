@@ -156,6 +156,28 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 77  # cToneFreq=103.5 -> wire 77, not rToneFreq's 72
 
+    def test_comma_in_quoted_name_raises_validation_error(self):
+        csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            '0,"Evil,Name",146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n'
+        )
+        with pytest.raises(ValidationError, match="CHIRP row 1"):
+            import_chirp_csv(csv)
+
+    def test_control_char_in_name_raises_validation_error(self):
+        csv = (
+            "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+            "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+            "0,Evil\x1bName,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
+        )
+        with pytest.raises(ValidationError, match="CHIRP row 1"):
+            import_chirp_csv(csv)
+
+    def test_clean_name_still_imports(self):
+        channels = import_chirp_csv(SAMPLE_CSV)
+        assert channels[0].name == "Simplex"
+
     def test_out_of_range_skip_count_logged(self, caplog):
         csv = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"

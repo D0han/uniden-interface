@@ -11,7 +11,7 @@ import warnings
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
 from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Channel, Delay, Frequency, Modulation
-from uniden_scanner.validators import FREQ_MAX_RAW, FREQ_MIN_RAW
+from uniden_scanner.validators import FREQ_MAX_RAW, FREQ_MIN_RAW, validate_channel_name
 
 _MODE_MAP = {"FM": Modulation.FM, "NFM": Modulation.NFM, "AM": Modulation.AM}
 
@@ -34,6 +34,10 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
             break
         try:
             name = (row.get("Name") or "")[:16]
+            try:
+                validate_channel_name(name)
+            except ValidationError as exc:
+                raise ValidationError(f"CHIRP row {i}: {exc}") from exc
             freq = Frequency.from_mhz(row["Frequency"])
             if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
                 warnings.warn(
