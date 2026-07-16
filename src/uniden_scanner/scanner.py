@@ -138,8 +138,9 @@ class Scanner:
         return self._transport.baudrate
 
     def __enter__(self) -> Scanner:
-        if not self._transport.is_open:
-            self._transport.open()
+        with self._locked():
+            if not self._transport.is_open:
+                self._transport.open()
         return self
 
     def __exit__(self, *exc: object) -> None:

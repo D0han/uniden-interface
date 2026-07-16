@@ -109,6 +109,17 @@ class TestLifecycle:
             assert mock_transport.is_open
         assert not mock_transport.is_open
 
+    def test_enter_is_lock_guarded(self, scanner: Scanner, mock_transport: MockTransport) -> None:
+        """__enter__ takes _locked() for symmetry with close(); regression only."""
+        scanner.close()
+        assert not mock_transport.is_open
+        result = scanner.__enter__()
+        try:
+            assert result is scanner
+            assert mock_transport.is_open
+        finally:
+            scanner.close()
+
 
 class TestProgramMode:
     def test_enter_exit(self, scanner: Scanner, mock_transport: MockTransport) -> None:

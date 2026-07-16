@@ -319,7 +319,11 @@ class ScannerMonitor:
     ) -> tuple[TransmissionEvent, Callable[[TransmissionEvent], None] | None]:
         """Begin tracking a new transmission (called under lock).
 
-        Returns the new event and the callback to fire (after releasing lock).
+        Returns a snapshot of the new event and the callback to fire (after
+        releasing lock). ``self._current_tx`` stays the live object that
+        ``_finalize_transmission`` later mutates in place, so the callback
+        gets an independent copy rather than a reference to a value the
+        monitor thread will change out from under it.
         """
         self._rssi_samples = []
         tx = TransmissionEvent(
@@ -331,7 +335,7 @@ class ScannerMonitor:
             channel_number=status.channel_number,
         )
         self._current_tx = tx
-        return tx, self.on_transmission_start
+        return dataclasses.replace(tx), self.on_transmission_start
 
     def _finalize_transmission(
         self,

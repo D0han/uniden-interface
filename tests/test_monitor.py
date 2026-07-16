@@ -528,6 +528,39 @@ class TestScannerMonitor:
         assert tx.modulation == Modulation.FM
         assert tx.ctcss_dcs == 79
 
+    def test_on_transmission_start_receives_independent_snapshot(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """on_transmission_start must not hand out the live, still-mutating object."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        started: list[TransmissionEvent] = []
+
+        # scanning → receiving → scanning, long enough for finalize to run
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(20):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())  # back to scanning
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda e: started.append(e)
+        monitor.start()
+        try:
+            assert wait_until(lambda: len(started) >= 1, timeout=2.0)
+            # let the monitor continue polling until it finalizes (mutates)
+            # the live _current_tx that produced this start event
+            assert wait_until(lambda: monitor.current_transmission is None, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        start_event = started[0]
+        assert start_event.ended_at is None
+        assert start_event.duration_seconds == 0.0
+        assert start_event.is_active
+
     def test_detects_transmission_end(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
