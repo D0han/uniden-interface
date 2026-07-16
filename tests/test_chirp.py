@@ -118,6 +118,15 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         with pytest.raises(ValidationError, match="CHIRP row 1"):
             import_chirp_csv(csv)
 
+    def test_bad_frequency_raises_validation_error_with_row_context(self):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadFreq,not-a-frequency,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.raises(ValidationError, match="CHIRP row 1") as excinfo:
+            import_chirp_csv(csv)
+        assert str(excinfo.value).count("CHIRP row 1") == 1
+
     def test_channel_cap(self):
         header = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
@@ -162,8 +171,9 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
             '0,"Evil,Name",146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n'
         )
-        with pytest.raises(ValidationError, match="CHIRP row 1"):
+        with pytest.raises(ValidationError, match="CHIRP row 1") as excinfo:
             import_chirp_csv(csv)
+        assert str(excinfo.value).count("CHIRP row 1") == 1
 
     def test_control_char_in_name_raises_validation_error(self):
         csv = (
@@ -171,8 +181,9 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
             "0,Evil\x1bName,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
         )
-        with pytest.raises(ValidationError, match="CHIRP row 1"):
+        with pytest.raises(ValidationError, match="CHIRP row 1") as excinfo:
             import_chirp_csv(csv)
+        assert str(excinfo.value).count("CHIRP row 1") == 1
 
     def test_clean_name_still_imports(self):
         channels = import_chirp_csv(SAMPLE_CSV)

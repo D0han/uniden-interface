@@ -354,7 +354,8 @@ class Scanner:
         """
         try:
             fields = self._execute("BAV")
-        except (CommandError, CommandNotAvailableError, TransportTimeoutError):
+        except (CommandError, CommandNotAvailableError, TransportTimeoutError) as exc:
+            _log.debug("BAV probe failed: %s", exc)
             return None
         if not fields or not fields[0]:
             return None
@@ -372,7 +373,8 @@ class Scanner:
         """
         try:
             fields = self._execute("PWR")
-        except (CommandError, CommandNotAvailableError, TransportTimeoutError):
+        except (CommandError, CommandNotAvailableError, TransportTimeoutError) as exc:
+            _log.debug("PWR probe failed: %s", exc)
             return None
         if not fields or len(fields) < 2:
             return None
@@ -748,7 +750,11 @@ class Scanner:
     def download_all_channels(
         self, progress_callback: Callable[[int, int], None] | None = None
     ) -> list[Channel]:
-        """Download all 500 channels from the scanner."""
+        """Download all 500 channels from the scanner.
+
+        A raising progress_callback aborts the operation; channels already
+        written stay written.
+        """
         channels: list[Channel] = []
         for i in range(1, 501):
             fields = self._program_execute("CIN", [str(i)])
@@ -764,7 +770,11 @@ class Scanner:
         skip_empty: bool = True,
         progress_callback: Callable[[int, int], None] | None = None,
     ) -> int:
-        """Upload channels to the scanner. Returns the number of channels written."""
+        """Upload channels to the scanner. Returns the number of channels written.
+
+        A raising progress_callback aborts the operation; channels already
+        written stay written.
+        """
         total = sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
         uploaded = 0
         for ch in channels:

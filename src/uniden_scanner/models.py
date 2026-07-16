@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import decimal
 import enum
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from uniden_scanner.exceptions import CommandError
+from uniden_scanner.exceptions import CommandError, ValidationError
 
 
 class Modulation(enum.StrEnum):
@@ -76,12 +77,15 @@ class Frequency:
     @classmethod
     def from_mhz(cls, mhz: str | Decimal) -> Frequency:
         """Create from a MHz string or Decimal (e.g. '155.3125')."""
-        d = Decimal(str(mhz))
+        try:
+            d = Decimal(str(mhz))
+        except decimal.InvalidOperation as exc:
+            raise ValidationError(f"Invalid frequency: {mhz!r}") from exc
         if not d.is_finite():
-            raise ValueError(f"Frequency must be a finite number, got {mhz!r}")
+            raise ValidationError(f"Frequency must be a finite number, got {mhz!r}")
         scaled = d * 10000
         if scaled != scaled.to_integral_value():
-            raise ValueError(f"Frequency must have at most 4 decimal places, got {mhz!r}")
+            raise ValidationError(f"Frequency must have at most 4 decimal places, got {mhz!r}")
         return cls(raw=int(scaled))
 
     @property

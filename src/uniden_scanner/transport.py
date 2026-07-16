@@ -53,7 +53,8 @@ class SerialTransport:
     def close(self) -> None:
         if self._serial is not None:
             try:
-                self._serial.close()
+                with contextlib.suppress(serial_module.SerialException):
+                    self._serial.close()
             finally:
                 self._serial = None
 

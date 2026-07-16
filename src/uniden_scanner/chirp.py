@@ -34,10 +34,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
             break
         try:
             name = (row.get("Name") or "")[:16]
-            try:
-                validate_channel_name(name)
-            except ValidationError as exc:
-                raise ValidationError(f"CHIRP row {i}: {exc}") from exc
+            validate_channel_name(name)
             freq = Frequency.from_mhz(row["Frequency"])
             if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
                 warnings.warn(
@@ -87,7 +84,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                     priority=False,
                 )
             )
-        except (KeyError, ValueError, TypeError, decimal.InvalidOperation) as exc:
+        except (KeyError, ValueError, TypeError, decimal.InvalidOperation, ValidationError) as exc:
             raise ValidationError(f"CHIRP row {i}: {exc}") from exc
 
     if skipped:

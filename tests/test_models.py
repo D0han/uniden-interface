@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from uniden_scanner.exceptions import CommandError
+from uniden_scanner.exceptions import CommandError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -57,20 +57,28 @@ class TestFrequency:
         assert f.raw == 4625625
 
     def test_from_mhz_rejects_infinity(self) -> None:
-        with pytest.raises(ValueError, match="finite"):
+        with pytest.raises(ValidationError, match="finite"):
             Frequency.from_mhz(Decimal("Infinity"))
 
     def test_from_mhz_rejects_nan(self) -> None:
-        with pytest.raises(ValueError, match="finite"):
+        with pytest.raises(ValidationError, match="finite"):
             Frequency.from_mhz(Decimal("NaN"))
 
     def test_from_mhz_rejects_over_precise_input(self) -> None:
-        with pytest.raises(ValueError, match="decimal places"):
+        with pytest.raises(ValidationError, match="decimal places"):
             Frequency.from_mhz("155.31255")
 
     def test_from_mhz_accepts_exactly_four_decimal_places(self) -> None:
         f = Frequency.from_mhz("155.3125")
         assert f.raw == 1553125
+
+    def test_from_mhz_rejects_unparseable_string(self) -> None:
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz("abc")
+
+    def test_from_mhz_rejects_malformed_decimal_syntax(self) -> None:
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz("1.2.3")
 
     def test_wire_format_zero_padded(self) -> None:
         f = Frequency(raw=1553125)

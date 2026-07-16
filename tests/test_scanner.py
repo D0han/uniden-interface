@@ -434,6 +434,22 @@ class TestNonProgramCommands:
             assert scanner.get_signal_strength() is None
         assert "Unparseable PWR response" in caplog.text
 
+    def test_get_battery_level_timeout_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_raw(b"")
+        with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
+            assert scanner.get_battery_level() is None
+        assert "BAV probe failed" in caplog.text
+
+    def test_get_signal_strength_timeout_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_raw(b"")
+        with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
+            assert scanner.get_signal_strength() is None
+        assert "PWR probe failed" in caplog.text
+
 
 # --- Program-mode commands ---
 
@@ -1026,6 +1042,19 @@ class TestBulkOperations:
         assert progress_calls[0] == (1, 500)
         assert progress_calls[-1] == (500, 500)
 
+    def test_download_raising_progress_callback_aborts_operation(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        for i in range(1, 501):
+            mock_transport.queue_response(f"CIN,{i},,00000000,AUTO,0,2,0,0")
+
+        def progress(done: int, total: int) -> None:
+            if done == 3:
+                raise RuntimeError("cancelled")
+
+        with pytest.raises(RuntimeError, match="cancelled"):
+            scanner_in_prg.download_all_channels(progress_callback=progress)
+
     def test_download_all_channels_survives_mid_loop_exit_program_mode(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -1164,6 +1193,29 @@ class TestBulkOperations:
         assert len(progress) == 3
         assert progress[0] == (1, 3)
         assert progress[-1] == (3, 3)
+
+    def test_upload_raising_progress_callback_aborts_operation(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+            for i in range(1, 4)
+        ]
+        for _ in channels:
+            mock_transport.queue_response("CIN,OK")
+
+        def progress(uploaded: int, total: int) -> None:
+            if uploaded == 2:
+                raise RuntimeError("cancelled")
+
+        with pytest.raises(RuntimeError, match="cancelled"):
+            scanner_in_prg.upload_channels(channels, skip_empty=True, progress_callback=progress)
 
     def test_upload_empty_list(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport

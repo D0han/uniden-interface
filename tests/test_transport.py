@@ -249,6 +249,25 @@ class TestSerialTransportCloseOpen:
             transport.close()
         transport.close()  # No-op now that _serial is None; must not raise
 
+    def test_close_suppresses_serial_exception_and_clears_serial(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].close_exc = serial_module.SerialException("unplugged")  # type: ignore[attr-defined]
+        transport.close()  # must not raise
+        assert not transport.is_open
+
+    def test_reconnect_survives_serial_exception_on_close(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].close_exc = serial_module.SerialException("unplugged")  # type: ignore[attr-defined]
+        transport.reconnect()  # must not raise
+        assert transport.is_open
+        assert len(fake_serials) == 2
+
     def test_open_on_already_open_transport_closes_prior_handle(
         self, fake_serials: list[object]
     ) -> None:
