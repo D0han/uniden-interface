@@ -44,6 +44,10 @@ def validate_channel_name(name: str) -> None:
         raise ValidationError(f"Channel name max 16 chars, got {len(name)}")
     if _INVALID_WIRE_CHARS.search(name):
         raise ValidationError("Channel name must not contain commas or line endings")
+    if not name.isascii():
+        raise ValidationError("Channel name must be ASCII")
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+        raise ValidationError("Channel name must not contain control characters")
 
 
 def validate_frequency_range(freq: int) -> None:

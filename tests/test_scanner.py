@@ -995,6 +995,29 @@ class TestBulkOperations:
             scanner_in_prg.upload_channels(channels, skip_empty=False)
         assert mock_transport.get_sent() == []
 
+    def test_upload_channels_rejects_non_ascii_channel_name(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=1,
+                name="Pölizei",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            ),
+            Channel(
+                index=2,
+                name="Test",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            ),
+        ]
+        with pytest.raises(ValidationError):
+            scanner_in_prg.upload_channels(channels, skip_empty=True)
+        assert mock_transport.get_sent() == []
+
     def test_upload_channels_rejects_invalid_ctcss_dcs(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:

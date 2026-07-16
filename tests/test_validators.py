@@ -107,6 +107,25 @@ class TestValidateChannelName:
         with pytest.raises(ValidationError, match="commas or line endings"):
             validate_channel_name(f"FIRE{bad_char}CLR")
 
+    def test_rejects_non_ascii(self) -> None:
+        with pytest.raises(ValidationError, match="ASCII"):
+            validate_channel_name("Pölizei")
+
+    def test_rejects_esc_control_char(self) -> None:
+        with pytest.raises(ValidationError, match="control characters"):
+            validate_channel_name("A\x1bB")
+
+    def test_rejects_del_control_char(self) -> None:
+        with pytest.raises(ValidationError, match="control characters"):
+            validate_channel_name("A\x7fB")
+
+    def test_printable_ascii_with_spaces_valid(self) -> None:
+        validate_channel_name("Fire Dept 1")
+
+    def test_too_long_with_bad_chars_raises_length_error_first(self) -> None:
+        with pytest.raises(ValidationError, match="16"):
+            validate_channel_name("Pölizei" + "A" * 16)
+
 
 class TestValidateFrequencyRange:
     def test_valid_bounds(self) -> None:
