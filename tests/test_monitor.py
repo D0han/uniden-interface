@@ -1115,6 +1115,47 @@ class TestOnMonitorStopped:
         monitor.stop()
         assert not monitor.is_running
 
+    def test_callback_driven_restart_spawns_new_thread(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """A callback that calls monitor.start() must actually restart polling.
+
+        Regression test: _run used to fire on_monitor_stopped while still
+        referencing itself as the live thread, so start()'s is-alive guard
+        silently no-op'd the callback-driven restart.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # First poll breaks immediately; the rest are for the restarted thread.
+        mock_transport.queue_error(ConnectionLostError("initial disconnect"))
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        old_ident: list[int] = []
+        restarted = threading.Event()
+        has_restarted = False
+
+        def on_stopped(reason: Exception | None) -> None:
+            nonlocal has_restarted
+            old_ident.append(threading.get_ident())
+            if not has_restarted:
+                has_restarted = True
+                monitor.start()
+                restarted.set()
+
+        monitor.on_monitor_stopped = on_stopped
+        monitor.start()
+        try:
+            assert restarted.wait(timeout=2.0)
+            assert wait_until(lambda: monitor.is_running, timeout=2.0)
+            assert monitor._thread is not None
+            assert monitor._thread.ident != old_ident[0]
+            # Restarted thread is actually polling, not just alive.
+            assert wait_until(lambda: len(mock_transport.get_sent()) >= 2, timeout=2.0)
+        finally:
+            monitor.stop()
+
 
 # ---------------------------------------------------------------------------
 # Branch coverage: idempotent start(), generic-exception resilience,

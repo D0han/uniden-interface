@@ -226,6 +226,10 @@ class ScannerMonitor:
                 end_tx, end_cb = self._finalize_transmission()
         if end_cb is not None and end_tx is not None:
             self._safe_callback(end_cb, end_tx)
+
+        with self._lock:
+            if self._thread is threading.current_thread():
+                self._thread = None
         self._safe_callback(self.on_monitor_stopped, reason)
 
     def _safe_callback(self, cb: Callable[..., None] | None, arg: object) -> None:
