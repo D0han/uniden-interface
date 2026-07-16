@@ -262,6 +262,32 @@ class TestStaleInputDrain:
             protocol.execute("VOL")
 
 
+class TestBoundedRead:
+    def test_overflow_without_terminator_raises_timeout_and_drains(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # A hostile peer streaming CR-free bytes past the 4 KiB cap should be
+        # capped, not read unbounded — the cap collapses into the existing
+        # truncated-frame timeout/drain path.
+        transport.queue_raw(b"X" * 8192)
+        with pytest.raises(TransportTimeoutError):
+            protocol.execute("MDL")
+
+        transport.queue_response("MDL,STALE")
+        transport.queue_response("VOL,05")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["05"]
+
+    def test_response_under_cap_unaffected(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("MDL,BC125AT")
+        result = protocol.execute("MDL")
+        assert result == ["BC125AT"]
+
+
 class TestErrorHandling:
     def test_err_response(self, transport: MockTransport, protocol: ProtocolHandler) -> None:
         transport.queue_response("ERR")

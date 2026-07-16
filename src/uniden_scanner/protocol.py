@@ -20,6 +20,7 @@ _log = logging.getLogger(__name__)
 
 _ILLEGAL_COMMAND_CHARS = re.compile(r"[\r\n]")
 _ILLEGAL_PARAM_CHARS = re.compile(r"[\r\n,]")
+_MAX_FRAME_BYTES = 4096
 
 
 class ProtocolHandler:
@@ -68,7 +69,7 @@ class ProtocolHandler:
         self._transport.write(wire.encode("ascii"))
 
         # Read response
-        raw = self._transport.read_until(b"\r")
+        raw = self._transport.read_until(b"\r", _MAX_FRAME_BYTES)
         if not raw.endswith(b"\r"):
             # Empty read (dead peer) and truncated/slow partial frames both land here.
             self.mark_drain()

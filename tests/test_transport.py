@@ -71,6 +71,18 @@ class TestMockTransport:
         with pytest.raises(TransportError, match="No queued"):
             t.read_until(b"\r")
 
+    def test_read_until_truncates_to_max_bytes(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_raw(b"X" * 8192)
+        assert t.read_until(b"\r", 4096) == b"X" * 4096
+
+    def test_read_until_max_bytes_none_returns_full_item(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_raw(b"X" * 8192)
+        assert t.read_until(b"\r") == b"X" * 8192
+
 
 class TestMockTransportInjectionHooks:
     def test_queue_error_raised_on_read(self) -> None:
@@ -226,6 +238,18 @@ class TestSerialTransportHappyPath:
         transport = SerialTransport("/dev/fake", 9600, 1.0)
         transport.open()
         assert transport.read_until(b"\r") == b"MDL,BC125AT\r"
+
+    def test_read_until_forwards_max_bytes(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        transport.read_until(b"\r", 4096)
+        assert fake_serials[0].read_until_sizes == [4096]  # type: ignore[attr-defined]
+
+    def test_read_until_without_max_bytes_forwards_none(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        transport.read_until(b"\r")
+        assert fake_serials[0].read_until_sizes == [None]  # type: ignore[attr-defined]
 
     def test_is_open_true_after_open(self, fake_serials: list[object]) -> None:
         transport = SerialTransport("/dev/fake", 9600, 1.0)

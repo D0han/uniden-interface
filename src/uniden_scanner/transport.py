@@ -21,7 +21,7 @@ class Transport(Protocol):
     def open(self) -> None: ...
     def close(self) -> None: ...
     def write(self, data: bytes) -> None: ...
-    def read_until(self, terminator: bytes) -> bytes: ...
+    def read_until(self, terminator: bytes, max_bytes: int | None = None) -> bytes: ...
     def reset_input_buffer(self) -> None: ...
 
     @property
@@ -66,12 +66,12 @@ class SerialTransport:
         except serial_module.SerialException as e:
             raise ConnectionLostError(f"Write failed on {self._port}: {e}") from e
 
-    def read_until(self, terminator: bytes) -> bytes:
+    def read_until(self, terminator: bytes, max_bytes: int | None = None) -> bytes:
         ser = self._serial
         if ser is None:
             raise TransportError("Transport not open")
         try:
-            return ser.read_until(terminator)
+            return ser.read_until(terminator, max_bytes)
         except serial_module.SerialException as e:
             raise ConnectionLostError(f"Read failed on {self._port}: {e}") from e
 
@@ -128,7 +128,7 @@ class MockTransport:
                 self._write_after -= 1
             self._sent.append(data)
 
-    def read_until(self, terminator: bytes) -> bytes:
+    def read_until(self, terminator: bytes, max_bytes: int | None = None) -> bytes:
         if self.read_gate is not None:
             self.read_started.set()
             self.read_gate.wait(timeout=5.0)
@@ -140,6 +140,8 @@ class MockTransport:
             item = self._responses.pop(0)
         if isinstance(item, Exception):
             raise item
+        if max_bytes is not None:
+            return item[:max_bytes]
         return item
 
     def reset_input_buffer(self) -> None:
@@ -152,7 +154,7 @@ class MockTransport:
         with self._lock:
             if self._responses:
                 self._responses.pop(0)
-        self.reset_input_buffer_calls += 1
+            self.reset_input_buffer_calls += 1
 
     @property
     def is_open(self) -> bool:
@@ -188,15 +190,16 @@ class MockTransport:
 
     def get_sent(self) -> list[str]:
         """Return all sent commands as decoded strings (without CR)."""
-        return [b.rstrip(b"\r").decode("ascii") for b in self._sent]
+        with self._lock:
+            return [b.rstrip(b"\r").decode("ascii") for b in self._sent]
 
     def reset(self) -> None:
         """Clear all queued responses and sent history."""
         with self._lock:
             self._responses.clear()
             self._sent.clear()
-        self._write_exc = None
-        self._write_after = 0
-        self.read_gate = None
-        self.read_started.clear()
-        self.reset_input_buffer_calls = 0
+            self._write_exc = None
+            self._write_after = 0
+            self.read_gate = None
+            self.read_started.clear()
+            self.reset_input_buffer_calls = 0
