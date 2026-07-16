@@ -25,6 +25,7 @@ class FakeSerial:
         self.written: list[bytes] = []
         self.read_until_sizes: list[int | None] = []
         self.reset_input_buffer_calls = 0
+        self.reset_input_buffer_exc: Exception | None = None
 
     def write(self, data: bytes) -> None:
         if self.write_exc:
@@ -38,6 +39,8 @@ class FakeSerial:
         return b"MDL,BC125AT\r"
 
     def reset_input_buffer(self) -> None:
+        if self.reset_input_buffer_exc:
+            raise self.reset_input_buffer_exc
         self.reset_input_buffer_calls += 1
 
     def close(self) -> None:

@@ -426,6 +426,12 @@ class TestNonProgramCommands:
             assert scanner.get_battery_level() is None
         assert "Unparseable BAV response" in caplog.text
 
+    def test_get_battery_level_empty_field_returns_none(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("BAV,")
+        assert scanner.get_battery_level() is None
+
     def test_get_signal_strength_garbled_response_returns_none_and_logs(
         self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -708,6 +714,17 @@ class TestProgramCommands:
         mock_transport.queue_response("GLF,NOTANUMBER")
         with pytest.raises(CommandError):
             scanner_in_prg.get_global_lockout_frequencies()
+
+    def test_get_global_lockout_frequencies_stops_on_negative_raw(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """A malformed frame like `GLF,-5` parses but is <= 0 — treated as end-of-list."""
+        mock_transport.queue_response("GLF,01553125")
+        mock_transport.queue_response("GLF,-5")
+        mock_transport.queue_response("GLF,00000000")
+        freqs = scanner_in_prg.get_global_lockout_frequencies()
+        assert len(freqs) == 1
+        assert freqs[0].raw == 1553125
 
     def test_get_global_lockout_frequencies_drains_past_old_cap(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
@@ -1675,6 +1692,20 @@ class TestImportExport:
         )
         with caplog.at_level(logging.WARNING):
             channels = scanner.import_channels_csv(csv_text)
+        assert len(channels) == 2
+        assert any("duplicate channel index" in r.message for r in caplog.records)
+
+    def test_json_import_warns_on_duplicate_index(
+        self, scanner: Scanner, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        json_text = json.dumps(
+            [
+                {"index": 1, "name": "First", "frequency_raw": 1553125, "ctcss_dcs": 0},
+                {"index": 1, "name": "Second", "frequency_raw": 1540000, "ctcss_dcs": 0},
+            ]
+        )
+        with caplog.at_level(logging.WARNING):
+            channels = scanner.import_channels_json(json_text)
         assert len(channels) == 2
         assert any("duplicate channel index" in r.message for r in caplog.records)
 

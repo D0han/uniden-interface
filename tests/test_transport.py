@@ -327,6 +327,20 @@ class TestSerialTransportHappyPath:
         with pytest.raises(TransportError, match="not open"):
             transport.read_until(b"\r")
 
+    def test_reset_input_buffer_before_open_is_noop(self) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.reset_input_buffer()  # no exception, no-op when never opened
+
+    def test_reset_input_buffer_suppresses_serial_exception(
+        self, fake_serials: list[object]
+    ) -> None:
+        transport = SerialTransport("/dev/fake", 9600, 1.0)
+        transport.open()
+        fake_serials[0].reset_input_buffer_exc = serial_module.SerialException(  # type: ignore[attr-defined]
+            "unplugged"
+        )
+        transport.reset_input_buffer()  # suppressed, does not raise
+
 
 class TestSerialTransportReconnect:
     def test_reconnect_closes_old_and_opens_new(self, fake_serials: list[object]) -> None:

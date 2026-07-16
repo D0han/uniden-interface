@@ -89,6 +89,16 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
 
+    def test_unsupported_tsql_ctcss_warns(self):
+        """TSQL uses cToneFreq — a distinct branch from the rToneFreq 'Tone' path above."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadTSQL,146.520000,,0.000000,TSQL,88.5,60.0,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="unsupported CTCSS tone"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
     def test_unsupported_dcs_warns(self):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL

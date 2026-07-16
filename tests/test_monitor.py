@@ -879,6 +879,42 @@ class TestScannerMonitor:
         start_b_index = events.index(("start", starts[1]))
         assert end_a_index < start_b_index
 
+    def test_frequency_hop_with_signal_strength_samples_new_frequency(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """A hop mid-reception must sample RSSI on the hop-start path too, not
+        just the initial-transmission-start and same-frequency-continuation paths."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        ended: list[TransmissionEvent] = []
+
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        mock_transport.queue_response("PWR,200,1553125")
+        mock_transport.queue_response(
+            _make_glg_response(freq="4620000", mod="NFM", sql="1", name="CH2", chan="2")
+        )
+        mock_transport.queue_response("PWR,400,4620000")
+        for _ in range(10):
+            mock_transport.queue_response(_make_glg_response())
+
+        config = MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        monitor = ScannerMonitor(scanner, config)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        try:
+            assert wait_until(lambda: len(ended) >= 2, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        assert len(ended) == 2
+        assert ended[0].frequency.raw == 1553125
+        assert ended[0].peak_signal_strength == 200
+        assert ended[1].frequency.raw == 4620000
+        assert ended[1].peak_signal_strength == 400
+
     def test_same_frequency_continuation_produces_one_event(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
