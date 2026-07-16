@@ -1,0 +1,41 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: debug-statements
+      - id: mixed-line-ending
+
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types: [python]
+
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types: [python]
+
+      - id: mypy
+        name: mypy --strict
+        entry: mypy --strict
+        language: system
+        types: [python]
+        files: ^src/uniden_scanner/
+        pass_filenames: false
+
+      - id: pytest
+        name: pytest (excluding hardware tests)
+        entry: python -m pytest tests/ -m "not hardware" -q
+        language: system
+        types: [python]
+        pass_filenames: false

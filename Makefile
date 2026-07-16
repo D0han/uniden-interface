@@ -1,4 +1,4 @@
-.PHONY: test lint typecheck format check check-docs all test-cov test-hw
+.PHONY: test lint typecheck format check check-docs all test-cov test-hw hooks-install hooks-run
 
 test:
 	python -m pytest tests/ -v
@@ -25,3 +25,9 @@ test-hw:
 	SCANNER_URL=$(SCANNER_URL) python -m pytest tests/test_hardware.py -v -m hardware -s --tb=long
 
 all: format check
+
+hooks-install:
+	pre-commit install
+
+hooks-run:
+	pre-commit run --all-files

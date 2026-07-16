@@ -851,6 +851,22 @@ pip install -e ".[dev]"
 | `make test-hw` | Run hardware integration tests (requires `SCANNER_URL`) |
 | `make check` | Run `lint` + `typecheck` + `test` + `check-docs` |
 | `make all` | Auto-format, then run all checks |
+| `make hooks-install` | Install the pre-commit git hook |
+| `make hooks-run` | Run all pre-commit checks against the full tree |
+
+### Pre-commit hooks
+
+Linting, type-checking, and the test suite run automatically on `git commit` via
+[pre-commit](https://pre-commit.com/). After installing dev dependencies:
+
+```bash
+make hooks-install
+```
+
+This checks formatting (`ruff format`), lint rules (`ruff check`), strict typing
+(`mypy --strict`), and the non-hardware test suite (`pytest -m "not hardware"`) on
+every commit, plus basic file hygiene (trailing whitespace, merge conflict markers,
+large files). Run `make hooks-run` to check the whole tree on demand.
 
 ### Hardware testing
 
