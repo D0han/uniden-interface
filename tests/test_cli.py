@@ -1084,6 +1084,29 @@ class TestCLIErrors:
         assert result.exit_code == 1
         assert "Error:" in result.output
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_permission_error_fails_before_download(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.return_value = []
+        mock_scanner.export_channels_csv.return_value = ""
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with (
+            runner.isolated_filesystem(),
+            patch(
+                "builtins.open",
+                side_effect=PermissionError(13, "Permission denied"),
+            ),
+        ):
+            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Permission denied" in result.output
+        # The slow download must never run once the output file can't be opened.
+        mock_scanner.download_all_channels.assert_not_called()
+        assert "Downloading" not in result.output
+
 
 class TestDownloadStdout:
     @patch("uniden_scanner.cli.Scanner.connect")

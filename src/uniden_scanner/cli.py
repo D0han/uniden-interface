@@ -269,15 +269,24 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
         def progress(current: int, total: int) -> None:
             click.echo(f"\rDownloading {current}/{total}...", nl=False, err=is_stdout)
 
-        channels = s.download_all_channels(progress_callback=progress)
-        click.echo(err=is_stdout)
-
-        text = s.export_channels_csv(channels) if fmt == "csv" else s.export_channels_json(channels)
-
         if is_stdout:
+            channels = s.download_all_channels(progress_callback=progress)
+            click.echo(err=is_stdout)
+            text = (
+                s.export_channels_csv(channels)
+                if fmt == "csv"
+                else s.export_channels_json(channels)
+            )
             click.echo(text, nl=False)
         else:
             with open(output, "w", encoding="utf-8") as f:
+                channels = s.download_all_channels(progress_callback=progress)
+                click.echo(err=is_stdout)
+                text = (
+                    s.export_channels_csv(channels)
+                    if fmt == "csv"
+                    else s.export_channels_json(channels)
+                )
                 f.write(text)
             click.echo(f"Saved {len(channels)} channels to {output}")
 
