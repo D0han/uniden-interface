@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import decimal
 import enum
+import logging
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
 from uniden_scanner.exceptions import CommandError, ValidationError
+
+_log = logging.getLogger(__name__)
 
 
 class Modulation(enum.StrEnum):
@@ -403,6 +406,7 @@ class ScannerStatus:
         try:
             mod = Modulation(mod_str) if mod_str else Modulation.AUTO
         except ValueError:
+            _log.debug("Unrecognized GLG modulation %r; coercing to AUTO", mod_str)
             mod = Modulation.AUTO
 
         att_str = _field(2)

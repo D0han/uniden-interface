@@ -384,6 +384,24 @@ class TestScannerStatusFromGlgFields:
         with pytest.raises(CommandError):
             ScannerStatus.from_glg_fields(fields)
 
+    def test_unrecognized_modulation_coerces_to_auto_and_logs(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["01553125", "WFM", "0", "0", "", "", "Police", "1", "0", "", "1"]
+        with caplog.at_level("DEBUG", logger="uniden_scanner.models"):
+            status = ScannerStatus.from_glg_fields(fields)
+        assert status.modulation == Modulation.AUTO
+        assert "Unrecognized GLG modulation" in caplog.text
+
+    def test_known_modulation_maps_through_without_coercion_log(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["01553125", "FM", "0", "0", "", "", "Police", "1", "0", "", "1"]
+        with caplog.at_level("DEBUG", logger="uniden_scanner.models"):
+            status = ScannerStatus.from_glg_fields(fields)
+        assert status.modulation == Modulation.FM
+        assert "Unrecognized GLG modulation" not in caplog.text
+
 
 class TestChannelLookupUtilities:
     def _channels(self) -> list[Channel]:
