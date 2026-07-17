@@ -13,6 +13,16 @@ from uniden_scanner.exceptions import CommandError, ValidationError
 
 _log = logging.getLogger(__name__)
 
+_MAX_INBOUND_NAME_LEN = 64
+
+
+def _clamp_inbound_name(name: str) -> str:
+    """Bound a device-supplied name to a safety ceiling well above the 16-char spec max."""
+    if len(name) > _MAX_INBOUND_NAME_LEN:
+        _log.warning("Truncating oversized inbound name (%d chars)", len(name))
+        return name[:_MAX_INBOUND_NAME_LEN]
+    return name
+
 
 class Modulation(enum.StrEnum):
     AUTO = "AUTO"
@@ -146,7 +156,7 @@ class Channel:
         try:
             return cls(
                 index=int(fields[0]),
-                name=fields[1],
+                name=_clamp_inbound_name(fields[1]),
                 frequency=Frequency(raw=int(fields[2])),
                 modulation=Modulation(fields[3]),
                 ctcss_dcs=int(fields[4]),
@@ -411,7 +421,7 @@ class ScannerStatus:
 
         att_str = _field(2)
         ctcss_str = _field(3)
-        name = _field(6)
+        name = _clamp_inbound_name(_field(6))
         sql_str = _field(7)
         mut_str = _field(8)
         chan_str = _field(10)

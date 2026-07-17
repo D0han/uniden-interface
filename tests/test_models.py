@@ -179,6 +179,24 @@ class TestChannel:
         with pytest.raises(CommandError):
             Channel.from_wire_fields(fields)
 
+    def test_from_wire_fields_clamps_oversized_name_and_logs(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["1", "P" * 3000, "01553125", "FM", "0", "2", "0", "1"]
+        with caplog.at_level("WARNING", logger="uniden_scanner.models"):
+            ch = Channel.from_wire_fields(fields)
+        assert len(ch.name) == 64
+        assert "Truncating oversized inbound name" in caplog.text
+
+    def test_from_wire_fields_normal_name_passes_through_unchanged(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["1", "Police Dept 1", "01553125", "FM", "0", "2", "0", "1"]
+        with caplog.at_level("WARNING", logger="uniden_scanner.models"):
+            ch = Channel.from_wire_fields(fields)
+        assert ch.name == "Police Dept 1"
+        assert "Truncating oversized inbound name" not in caplog.text
+
 
 class TestScannerGroup:
     def test_default_all_enabled(self) -> None:
@@ -401,6 +419,24 @@ class TestScannerStatusFromGlgFields:
             status = ScannerStatus.from_glg_fields(fields)
         assert status.modulation == Modulation.FM
         assert "Unrecognized GLG modulation" not in caplog.text
+
+    def test_from_glg_fields_clamps_oversized_name_and_logs(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["01553125", "FM", "0", "0", "", "", "P" * 3000, "1", "0", "", "1"]
+        with caplog.at_level("WARNING", logger="uniden_scanner.models"):
+            status = ScannerStatus.from_glg_fields(fields)
+        assert len(status.channel_name) == 64
+        assert "Truncating oversized inbound name" in caplog.text
+
+    def test_from_glg_fields_normal_name_passes_through_unchanged(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fields = ["01553125", "FM", "0", "0", "", "", "Police", "1", "0", "", "1"]
+        with caplog.at_level("WARNING", logger="uniden_scanner.models"):
+            status = ScannerStatus.from_glg_fields(fields)
+        assert status.channel_name == "Police"
+        assert "Truncating oversized inbound name" not in caplog.text
 
 
 class TestChannelLookupUtilities:
