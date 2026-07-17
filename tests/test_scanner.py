@@ -187,6 +187,64 @@ class TestProgramMode:
         scanner.exit_program_mode()  # must not raise or send anything
         assert mock_transport.get_sent() == []
 
+    def test_enter_failure_does_not_leak_pm_depth(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """A failed PRG must not leave _pm_depth incremented.
+
+        Regression: the increment used to happen BEFORE _enter_program_mode(),
+        so a raised ProgramModeError propagated before the matching `finally`
+        decrement ever ran, leaking depth upward forever.
+        """
+        with (
+            patch.object(scanner, "_enter_program_mode", side_effect=ProgramModeError("boom")),
+            pytest.raises(ProgramModeError, match="boom"),
+            scanner.program_mode(),
+        ):
+            pass
+        assert scanner._pm_depth == 0
+
+        # A subsequent fresh context must still work normally.
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            assert scanner._in_program_mode
+        assert not scanner._in_program_mode
+        assert scanner._pm_depth == 0
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+        assert sent.count("EPG") == 1
+
+    def test_force_exit_inside_context_does_not_underflow_pm_depth(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """A concurrent force exit_program_mode() must not drive _pm_depth negative.
+
+        Regression: the decrement was previously unclamped, so exit_program_mode()
+        resetting _pm_depth to 0 while a program_mode() context was still open
+        made the context's own decrement go negative, permanently disabling
+        future EPG sends.
+        """
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            assert scanner._in_program_mode
+            scanner.exit_program_mode()
+            assert not scanner._in_program_mode
+        assert scanner._pm_depth == 0
+        mock_transport.reset()
+
+        # A subsequent fresh context must still re-enter and send EPG normally.
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            assert scanner._in_program_mode
+        assert not scanner._in_program_mode
+        assert scanner._pm_depth == 0
+        sent = mock_transport.get_sent()
+        assert sent.count("PRG") == 1
+        assert sent.count("EPG") == 1
+
 
 class TestProgramModeConcurrency:
     def test_concurrent_getters_send_single_prg(

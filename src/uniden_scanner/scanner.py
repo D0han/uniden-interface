@@ -265,20 +265,19 @@ class Scanner:
 
         Reentrant across overlapping callers via a depth counter: program
         mode is only exited (EPG sent) when the last overlapping
-        ``program_mode()`` context exits, so two threads with overlapping
-        contexts can't cause the scanner to drop out of program mode while
-        one of them is still relying on it. The lock is held only for the
-        enter/exit bookkeeping, not across the yielded body, so a
-        long-running body doesn't block other threads' unrelated commands.
+        ``program_mode()`` context exits. The counter is incremented only
+        AFTER a successful ``_enter_program_mode()`` so a failed PRG never
+        leaks depth, and the decrement is clamped at zero so a concurrent
+        ``exit_program_mode()`` force-reset can't drive it negative.
         """
         with self._locked():
+            self._enter_program_mode()  # may raise; _pm_depth untouched on failure
             self._pm_depth += 1
-            self._enter_program_mode()
         try:
             yield self
         finally:
             with self._locked():
-                self._pm_depth -= 1
+                self._pm_depth = max(0, self._pm_depth - 1)
                 if self._pm_depth == 0:
                     self._exit_program_mode()
 
