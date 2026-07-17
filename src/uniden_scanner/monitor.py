@@ -112,16 +112,33 @@ class ScannerMonitor:
         self.on_status_change: Callable[[ScannerStatus], None] | None = None
         self.on_monitor_stopped: Callable[[Exception | None], None] | None = None
 
-    def start(self) -> None:
-        """Start the polling thread.  Non-blocking."""
+    def start(self) -> bool:
+        """Start the polling thread. Non-blocking.
+
+        Returns True if a new polling thread was started, False if a healthy one
+        was already running.
+        """
         with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return
+            if (
+                self._thread is not None
+                and self._thread.is_alive()
+                and not self._stop_event.is_set()
+            ):
+                return False
+            # A winding-down thread (its stop_event set) is abandoned here; its
+            # own final `if self._thread is threading.current_thread()` cleanup
+            # no-ops because we reassign self._thread below.
+            self._last_status = None
+            self._current_tx = None
+            self._debounce_since = None
+            self._debounce_closed_at = None
+            self._rssi_samples = []
             self._stop_event = threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop_event,), name="uniden-monitor", daemon=True
             )
             self._thread.start()
+            return True
 
     def stop(self) -> None:
         """Stop the polling thread and wait for it to finish."""
@@ -224,6 +241,10 @@ class ScannerMonitor:
 
             self._process_status(status, prev, rssi)
             stop_event.wait(self._config.poll_interval)
+
+        # Loop exited: self-mark this generation as terminating so a concurrent
+        # start() can replace it without waiting on the join.
+        stop_event.set()
 
         # If we exit while a transmission is active, finalize it
         end_tx: TransmissionEvent | None = None

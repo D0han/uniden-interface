@@ -1011,15 +1011,19 @@ class TestScannerMonitor:
 
 
 class TestMonitorRobustness:
-    def test_stop_timeout_leaves_thread_referenced_and_prevents_immediate_respawn(
+    def test_stop_timeout_leaves_thread_referenced_but_start_replaces_it(
         self,
         mock_transport: MockTransport,
         wait_until: Callable[..., bool],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        """C4: start() must replace a thread whose stop_event is set, even
+        while that thread is still technically alive (blocked winding down),
+        instead of silently no-op'ing against it forever."""
         mock_transport.open()
         scanner = Scanner(mock_transport)
         mock_transport.read_gate = threading.Event()
+        gate = mock_transport.read_gate
         mock_transport.queue_response(_make_glg_response())
 
         monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
@@ -1036,23 +1040,32 @@ class TestMonitorRobustness:
         assert stuck_thread.is_alive()
         assert monitor._thread is stuck_thread  # not nulled while still alive
 
-        # start() while the zombie is still alive must not spawn a second thread.
-        monitor.start()
-        assert monitor._thread is stuck_thread
-
-        # Release the gate so the zombie exits on its own — it kept its own
-        # already-set stop_event independent of any later start().
-        mock_transport.read_gate.set()
-        assert wait_until(lambda: not stuck_thread.is_alive(), timeout=2.0)
-
-        # A subsequent fresh start() now produces exactly one working poll loop.
+        # Clear the transport-level gate for future reads (the new generation);
+        # the stuck thread already captured its own reference to `gate` inside
+        # read_until and keeps waiting on that specific Event, unaffected.
         mock_transport.read_gate = None
         for _ in range(20):
             mock_transport.queue_response(_make_glg_response())
-        monitor.start()
+
+        started = monitor.start()
+        assert started is True
         assert monitor._thread is not stuck_thread
+        new_thread = monitor._thread
+        assert new_thread is not None
+        assert stuck_thread.is_alive()  # still stuck — replaced, not waited-on
+
+        # Release the old stuck thread so it can finish its in-flight read
+        # (and the Scanner-level command lock it holds while inside that
+        # call) — only then can the new generation actually acquire the
+        # transport and start polling; the two generations are never meant
+        # to issue commands concurrently, only the bookkeeping-level
+        # replacement above is immediate.
+        gate.set()
+        assert wait_until(lambda: not stuck_thread.is_alive(), timeout=2.0)
+
         sent_before = len(mock_transport.get_sent())
         assert wait_until(lambda: len(mock_transport.get_sent()) > sent_before + 3, timeout=2.0)
+        assert monitor._thread is new_thread
         monitor.stop()
 
     def test_stop_from_within_callback_on_monitor_thread_does_not_raise(
@@ -1106,6 +1119,125 @@ class TestMonitorRobustness:
         monitor.start()
         assert wait_until(lambda: calls["n"] >= 2, timeout=2.0)
         assert monitor.is_running
+        monitor.stop()
+
+
+# ---------------------------------------------------------------------------
+# C4: start() return value, dying-thread replacement, and state-reset on
+# restart (the latter absorbs the dropped "M3" state-reset fix)
+# ---------------------------------------------------------------------------
+
+
+class TestStartReplacesDyingThreadAndResetsState:
+    def test_start_on_fresh_monitor_returns_true_and_starts_a_thread(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        try:
+            started = monitor.start()
+            assert started is True
+            assert wait_until(lambda: monitor.is_running, timeout=2.0)
+        finally:
+            monitor.stop()
+
+    def test_start_resets_stale_state_fields(self, mock_transport: MockTransport) -> None:
+        """A fresh start() must not let state from a prior/abandoned
+        generation leak into the new one — this absorbs the dropped "M3"
+        fix (five state fields reset unconditionally on every start())."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor._last_status = ScannerStatus.from_glg_fields(
+            ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        )
+        monitor._current_tx = TransmissionEvent(started_at=datetime.now(tz=UTC))
+        monitor._debounce_since = time.monotonic()
+        monitor._debounce_closed_at = datetime.now(tz=UTC)
+        monitor._rssi_samples = [10, 20, 30]
+
+        try:
+            assert monitor.start() is True
+            assert monitor._last_status is None
+            assert monitor._current_tx is None
+            assert monitor._debounce_since is None
+            assert monitor._debounce_closed_at is None
+            assert monitor._rssi_samples == []
+        finally:
+            monitor.stop()
+
+    def test_start_during_winding_down_window_replaces_thread(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """The core C4 fix: after a connection-loss exit, _run self-marks its
+        stop_event (Part A) before it can reach a lengthy on_transmission_end
+        callback. A concurrent start() called during that callback — while
+        the dying thread is still alive and self._thread still references it
+        — must replace it rather than no-op, and the dying thread's own
+        cleanup and on_monitor_stopped must still fire without clobbering the
+        new generation's reference."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        # First poll reports an active transmission (so there's a tx to
+        # finalize); the second read raises, forcing _run to break via the
+        # TransportError path with the transmission still open.
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        mock_transport.queue_error(TransportError("connection lost"))
+        for _ in range(20):
+            mock_transport.queue_response(_make_glg_response())
+
+        entered_callback = threading.Event()
+        release_callback = threading.Event()
+        ended: list[TransmissionEvent] = []
+        stopped_reasons: list[Exception | None] = []
+
+        def gated_on_end(evt: TransmissionEvent) -> None:
+            ended.append(evt)
+            entered_callback.set()
+            assert release_callback.wait(timeout=5.0)
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_end = gated_on_end
+        monitor.on_monitor_stopped = lambda reason: stopped_reasons.append(reason)
+        monitor.start()
+        assert wait_until(lambda: entered_callback.is_set(), timeout=2.0)
+
+        old_thread = monitor._thread
+        assert old_thread is not None
+        # Dying thread has self-marked (Part A) but is still parked in the
+        # gated callback — it hasn't reached the "null self._thread" cleanup.
+        assert old_thread.is_alive()
+        assert monitor._stop_event.is_set()
+
+        started = monitor.start()
+        assert started is True
+        new_thread = monitor._thread
+        assert new_thread is not None
+        assert new_thread is not old_thread
+        assert wait_until(lambda: monitor.is_running, timeout=2.0)
+
+        # The new generation is genuinely polling, not just alive.
+        sent_before = len(mock_transport.get_sent())
+        assert wait_until(lambda: len(mock_transport.get_sent()) > sent_before, timeout=2.0)
+
+        # Release the dying thread; its cleanup must not clobber the new ref,
+        # and its own on_monitor_stopped must still fire for itself.
+        release_callback.set()
+        assert wait_until(lambda: not old_thread.is_alive(), timeout=2.0)
+        assert wait_until(lambda: len(stopped_reasons) == 1, timeout=2.0)
+        assert isinstance(stopped_reasons[0], TransportError)
+        assert monitor._thread is new_thread
+        assert ended and ended[0].frequency.raw == 1553125
+
         monitor.stop()
 
 
@@ -1453,8 +1585,9 @@ class TestMonitorBranchCoverage:
             assert wait_until(lambda: monitor.is_running, timeout=2.0)
             first_thread = monitor._thread
 
-            monitor.start()  # already running — must be a no-op
+            result = monitor.start()  # already running — must be a no-op
 
+            assert result is False
             assert monitor._thread is first_thread
             monitor_threads = [t for t in threading.enumerate() if t.name == "uniden-monitor"]
             assert len(monitor_threads) == 1
