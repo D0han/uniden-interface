@@ -880,6 +880,17 @@ class Scanner:
 
     # --- Import/Export ---
 
+    _CSV_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+    @staticmethod
+    def _csv_safe_name(name: str) -> str:
+        # OWASP CSV-injection guard: prefix a formula-triggering leading char
+        # with an apostrophe so spreadsheets treat the cell as text. Reversed
+        # on import.
+        if name and name[0] in Scanner._CSV_FORMULA_TRIGGERS:
+            return "'" + name
+        return name
+
     @staticmethod
     def export_channels_csv(channels: list[Channel]) -> str:
         """Export channels to CSV string."""
@@ -902,7 +913,7 @@ class Scanner:
             writer.writerow(
                 [
                     ch.index,
-                    ch.name,
+                    Scanner._csv_safe_name(ch.name),
                     str(ch.frequency.mhz) if not ch.frequency.is_empty else "0",
                     ch.frequency.raw,
                     ch.modulation.value,
@@ -958,10 +969,13 @@ class Scanner:
             if len(channels) >= Scanner._MAX_CHANNELS:
                 _log.warning("CSV import: truncated to %d channels (max)", Scanner._MAX_CHANNELS)
                 break
+            _raw_name = row.get("name") or ""
+            if _raw_name[:1] == "'" and _raw_name[1:2] in Scanner._CSV_FORMULA_TRIGGERS:
+                _raw_name = _raw_name[1:]
             try:
                 ch = Channel(
                     index=int(row["index"]),
-                    name=row.get("name") or "",
+                    name=_raw_name,
                     frequency=Scanner._parse_csv_frequency(row),
                     modulation=Modulation(row.get("modulation") or "AUTO"),
                     ctcss_dcs=display_to_wire_code(row.get("ctcss_dcs") or "0"),

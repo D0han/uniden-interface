@@ -1,5 +1,7 @@
 """Full command tests via mock, bulk operations, and lifecycle."""
 
+import csv
+import io
 import json
 import logging
 import threading
@@ -1834,6 +1836,34 @@ class TestImportExport:
         assert restored[0].name == "Police"
         assert restored[0].frequency.raw == 1553125
         assert restored[0].lockout is True
+
+    def test_csv_export_guards_formula_injection_name(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name='=HYPERLINK("http://evil","x")')]
+        csv_text = scanner.export_channels_csv(channels)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert rows[1][1].startswith("'=")
+
+    def test_csv_roundtrip_preserves_formula_trigger_name(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="=cmd|calc")]
+        csv_text = scanner.export_channels_csv(channels)
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "=cmd|calc"
+
+    def test_csv_roundtrip_ordinary_name_unchanged(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="Police 1")]
+        csv_text = scanner.export_channels_csv(channels)
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "Police 1"
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert rows[1][1] == "Police 1"
+
+    def test_csv_roundtrip_leading_dash_name(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="-5m repeater")]
+        csv_text = scanner.export_channels_csv(channels)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert rows[1][1] == "'-5m repeater"
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "-5m repeater"
 
     def test_csv_import_empty_optional_fields(self, scanner: Scanner) -> None:
         csv_text = (
