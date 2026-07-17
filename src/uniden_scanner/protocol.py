@@ -78,6 +78,7 @@ class ProtocolHandler:
         try:
             response = raw.decode("ascii").strip()
         except UnicodeDecodeError as exc:
+            self.mark_drain()
             raise CommandError(f"Non-ASCII response for {command}: {raw!r}") from exc
 
         if contains_control_chars(response):
@@ -97,6 +98,13 @@ class ProtocolHandler:
             # Looks like a plausible command echo, but not the one we sent — possible desync.
             self.mark_drain()
             raise CommandError(f"Response for {command} echoes {fields[0]!r} — possible desync")
+        else:
+            # All valid BC125AT responses echo the command; a non-echoing printable
+            # frame is a desync (e.g. a stale numeric frame), never real data.
+            self.mark_drain()
+            raise CommandError(
+                f"Response for {command} does not echo command: {response!r} — possible desync"
+            )
 
         # Check for NG (not available in current mode)
         if fields == ["NG"]:

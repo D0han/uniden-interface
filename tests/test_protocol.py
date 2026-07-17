@@ -115,13 +115,14 @@ class TestResponseParsing:
         result = protocol.execute("MDL")
         assert result == ["BC125AT"]
 
-    def test_response_without_command_echo(
+    def test_response_without_command_echo_raises_command_error(
         self, transport: MockTransport, protocol: ProtocolHandler
     ) -> None:
-        # Response whose first field doesn't match the command — fields returned as-is
+        # Response whose first field neither echoes the command nor looks like a
+        # plausible 3-letter command code — this is a desync, not accepted data.
         transport.queue_response("UNEXPECTED,data,here")
-        result = protocol.execute("MDL")
-        assert result == ["UNEXPECTED", "data", "here"]
+        with pytest.raises(CommandError, match="does not echo command"):
+            protocol.execute("MDL")
 
     def test_non_ascii_response_raises_command_error(
         self, transport: MockTransport, protocol: ProtocolHandler
@@ -129,6 +130,55 @@ class TestResponseParsing:
         transport.queue_raw(b"MDL,\xffBAD\r")
         with pytest.raises(CommandError, match="Non-ASCII"):
             protocol.execute("MDL")
+
+    def test_non_ascii_response_sets_drain_flag(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_raw(b"\xff\xfe\r")
+        with pytest.raises(CommandError, match="Non-ASCII"):
+            protocol.execute("VOL")
+        assert transport.reset_input_buffer_calls == 0
+
+        # A late tainted reply is already sitting in the buffer ahead of the
+        # next command's real response.
+        transport.queue_response("VOL,STALE")
+        transport.queue_response("SQL,03")
+        result = protocol.execute("SQL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["03"]
+
+    def test_stale_numeric_frame_raises_command_error_instead_of_being_accepted(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # A stale in-flight numeric frame (e.g. a late VOL reply) must never be
+        # silently accepted as data for an unrelated getter like get_volume().
+        transport.queue_response("0000015")
+        with pytest.raises(CommandError, match="does not echo command"):
+            protocol.execute("VOL")
+
+    def test_stale_numeric_frame_sets_drain_flag(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("0000015")
+        with pytest.raises(CommandError):
+            protocol.execute("VOL")
+        assert transport.reset_input_buffer_calls == 0
+
+        transport.queue_response("0000015")
+        transport.queue_response("VOL,7")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["7"]
+
+    def test_normal_volume_response_still_parses_after_fix(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        # Parity guard: the desync hardening must not break the happy path.
+        transport.queue_response("VOL,7")
+        result = protocol.execute("VOL")
+        assert result == ["7"]
 
 
 class TestEchoMismatchDesync:
@@ -156,13 +206,30 @@ class TestEchoMismatchDesync:
         assert transport.reset_input_buffer_calls == 1
         assert result == ["05"]
 
-    def test_non_command_shaped_echo_passes_through(
+    def test_non_command_shaped_echo_raises_command_error(
         self, transport: MockTransport, protocol: ProtocolHandler
     ) -> None:
-        # First field isn't a plausible 3-letter uppercase command code — passthrough.
+        # First field isn't a plausible 3-letter uppercase command code either —
+        # still a desync, never silently accepted as data.
         transport.queue_response("UNEXPECTED,data,here")
-        result = protocol.execute("MDL")
-        assert result == ["UNEXPECTED", "data", "here"]
+        with pytest.raises(CommandError, match="does not echo command"):
+            protocol.execute("MDL")
+
+    def test_non_command_shaped_echo_sets_drain_flag(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        transport.queue_response("UNEXPECTED,data,here")
+        with pytest.raises(CommandError):
+            protocol.execute("MDL")
+        assert transport.reset_input_buffer_calls == 0
+
+        # A late reply is already sitting in the buffer ahead of VOL's real response.
+        transport.queue_response("UNEXPECTED,STALE")
+        transport.queue_response("VOL,05")
+        result = protocol.execute("VOL")
+
+        assert transport.reset_input_buffer_calls == 1
+        assert result == ["05"]
 
 
 class TestControlCharRejection:
