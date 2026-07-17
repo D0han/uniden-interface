@@ -2271,6 +2271,23 @@ class TestRawAccessValidation:
         with pytest.raises(CommandError, match="Non-ASCII"):
             scanner.send_raw("MDL\r")
 
+    def test_send_raw_control_char_response_raises_command_error_and_marks_drain(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"MDL,BC125AT\x1b[2J\r")
+        with pytest.raises(CommandError, match="control characters"):
+            scanner.send_raw("MDL\r")
+        assert mock_transport.reset_input_buffer_calls == 0
+
+        # A late tainted reply is already sitting in the buffer ahead of
+        # VOL's eventual real response.
+        mock_transport.queue_response("MDL,STALE")
+        mock_transport.queue_response("VOL,05")
+        resp = scanner.send_raw("VOL\r")
+
+        assert mock_transport.reset_input_buffer_calls == 1
+        assert resp == "VOL,05"
+
 
 class TestPackageExports:
     def test_transport_timeout_error_importable_from_package_root(self) -> None:

@@ -4,6 +4,7 @@ import pytest
 
 from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.validators import (
+    contains_control_chars,
     validate_channel_index,
     validate_channel_name,
     validate_charge_time,
@@ -125,6 +126,20 @@ class TestValidateChannelName:
     def test_too_long_with_bad_chars_raises_length_error_first(self) -> None:
         with pytest.raises(ValidationError, match="16"):
             validate_channel_name("Pölizei" + "A" * 16)
+
+
+class TestContainsControlChars:
+    def test_plain_string_returns_false(self) -> None:
+        assert contains_control_chars("Fire Dept 1") is False
+
+    def test_empty_string_returns_false(self) -> None:
+        assert contains_control_chars("") is False
+
+    def test_esc_returns_true(self) -> None:
+        assert contains_control_chars("A\x1bB") is True
+
+    def test_del_returns_true(self) -> None:
+        assert contains_control_chars("A\x7fB") is True
 
 
 class TestValidateFrequencyRange:

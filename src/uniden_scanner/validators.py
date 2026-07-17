@@ -39,6 +39,10 @@ def validate_charge_time(hours: int) -> None:
         raise ValidationError(f"Charge time must be 1-16 hours, got {hours}")
 
 
+def contains_control_chars(s: str) -> bool:
+    return any(ord(c) < 0x20 or ord(c) == 0x7F for c in s)
+
+
 def validate_channel_name(name: str) -> None:
     if len(name) > 16:
         raise ValidationError(f"Channel name max 16 chars, got {len(name)}")
@@ -46,7 +50,7 @@ def validate_channel_name(name: str) -> None:
         raise ValidationError("Channel name must not contain commas or line endings")
     if not name.isascii():
         raise ValidationError("Channel name must be ASCII")
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in name):
+    if contains_control_chars(name):
         raise ValidationError("Channel name must not contain control characters")
 
 

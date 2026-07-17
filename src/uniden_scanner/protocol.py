@@ -12,6 +12,7 @@ from uniden_scanner.exceptions import (
     TransportTimeoutError,
     ValidationError,
 )
+from uniden_scanner.validators import contains_control_chars
 
 if TYPE_CHECKING:
     from uniden_scanner.transport import Transport
@@ -79,7 +80,7 @@ class ProtocolHandler:
         except UnicodeDecodeError as exc:
             raise CommandError(f"Non-ASCII response for {command}: {raw!r}") from exc
 
-        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in response):
+        if contains_control_chars(response):
             self.mark_drain()
             raise CommandError(f"Response for {command} contains control characters: {raw!r}")
 

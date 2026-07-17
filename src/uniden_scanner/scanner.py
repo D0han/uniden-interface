@@ -47,6 +47,7 @@ from uniden_scanner.protocol import ProtocolHandler
 from uniden_scanner.transport import SerialTransport, Transport
 from uniden_scanner.validators import (
     FREQ_MAX_RAW,
+    contains_control_chars,
     validate_channel_index,
     validate_channel_name,
     validate_charge_time,
@@ -434,8 +435,13 @@ class Scanner:
         """Write arbitrary bytes and read a raw response line.
 
         Bypasses the ProtocolHandler entirely.  The caller is responsible
-        for framing (add ``\\r`` if needed).  Returns the raw response
-        string (stripped of the trailing ``\\r``).
+        for framing (add ``\\r`` if needed) -- embedded ``\\r`` in the
+        request is permitted (e.g. multi-command framing) and is not
+        validated here.  Responses ARE validated: they must be ASCII,
+        correctly framed, and free of control characters, or a
+        ``CommandError``/``TransportTimeoutError`` is raised and the stale
+        input is drained on the next call.  Returns the raw response string
+        (stripped of the trailing ``\\r``).
         """
         if len(data) > self._SEND_RAW_MAX_LEN:
             raise ValidationError(
@@ -454,9 +460,14 @@ class Scanner:
                 self._protocol.mark_drain()  # layer 2: under lock, sets _needs_drain
                 raise TransportTimeoutError(f"Incomplete send_raw response: {raw!r}")
             try:  # layer 3: bare UnicodeDecodeError -> CommandError
-                return raw.decode("ascii").strip()
+                decoded = raw.decode("ascii")
             except UnicodeDecodeError as exc:
                 raise CommandError(f"Non-ASCII send_raw response: {raw!r}") from exc
+            stripped = decoded.strip()
+            if contains_control_chars(stripped):
+                self._protocol.mark_drain()  # layer 4: control-char frame, drain before next call
+                raise CommandError(f"send_raw response contains control characters: {raw!r}")
+            return stripped
 
         return self._with_connection_lost(_op)
 
