@@ -1969,6 +1969,29 @@ class TestAutoConnect:
             Scanner.auto_connect("/dev/test")
 
     @patch("uniden_scanner.scanner.SerialTransport")
+    def test_auto_connect_logs_each_probe_failure(
+        self, mock_cls: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Each failed baudrate probe should emit a debug log before falling through."""
+        from uniden_scanner.exceptions import CommandError
+
+        mock_transport = MagicMock()
+        mock_cls.return_value = mock_transport
+
+        mock_proto = MagicMock()
+        mock_proto.execute.side_effect = CommandError("ERR")
+        with (
+            patch("uniden_scanner.scanner.ProtocolHandler", return_value=mock_proto),
+            caplog.at_level("DEBUG", logger="uniden_scanner.scanner"),
+            pytest.raises(TransportError, match="Could not auto-detect baudrate"),
+        ):
+            Scanner.auto_connect("/dev/test")
+
+        for rate in PROBE_BAUDRATES:
+            assert f"Baudrate probe at {rate} failed" in caplog.text
+        assert caplog.text.count("Baudrate probe at") == len(PROBE_BAUDRATES)
+
+    @patch("uniden_scanner.scanner.SerialTransport")
     def test_auto_connect_raises_immediately_on_port_open_failure(
         self, mock_cls: MagicMock
     ) -> None:

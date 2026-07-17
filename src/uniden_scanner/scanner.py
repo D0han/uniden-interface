@@ -120,7 +120,8 @@ class Scanner:
                 raise
             try:
                 ProtocolHandler(transport).execute("MDL")
-            except (TransportError, CommandError, CommandNotAvailableError):
+            except (TransportError, CommandError, CommandNotAvailableError) as exc:
+                _log.debug("Baudrate probe at %d failed: %s", baudrate, exc)
                 continue
             else:
                 found = baudrate
