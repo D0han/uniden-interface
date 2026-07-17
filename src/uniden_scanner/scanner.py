@@ -687,12 +687,16 @@ class Scanner:
     def get_global_lockout_frequencies(self) -> list[Frequency]:
         """GLF — Get all global lockout frequencies (iterative).
 
-        Holds ``self._lock`` across the entire drain so the multi-``GLF``
-        read is atomic against concurrent callers and reliably reaches the
-        sentinel every time, leaving the device's GLF cursor clean for the
-        next caller. ``_MAX_LOCKOUT_FREQS`` is the device's actual maximum
-        (200); the loop bound is a safety ceiling only — the sentinel
-        (empty/``-1``/``00000000``) is the expected normal stop condition.
+        Holds ``self._lock`` across the entire drain so the multi-``GLF`` read
+        is atomic against concurrent callers and reliably reaches the sentinel,
+        leaving the device's GLF cursor clean for the next caller.
+        ``_MAX_LOCKOUT_FREQS`` is the device max (200); the loop bound is a
+        safety ceiling only.
+
+        Because the lock is held across the full drain (seconds for a full
+        200-entry list), a concurrent ``monitor.stop()`` may exceed its 5s join
+        budget and briefly leave the poll thread referenced; a subsequent
+        ``monitor.start()`` cleanly replaces it (see ``ScannerMonitor.start``).
         """
         with self._locked():
             self._ensure_program_mode()
@@ -708,6 +712,12 @@ class Scanner:
                 if raw <= 0:
                     break
                 frequencies.append(Frequency(raw=raw))
+            else:
+                self._protocol.mark_drain()
+                raise CommandError(
+                    "GLF did not reach its sentinel within the safety ceiling "
+                    f"({self._MAX_LOCKOUT_FREQS}) — possible desync"
+                )
             return frequencies
 
     def lock_frequency(self, freq: Frequency) -> None:

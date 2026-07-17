@@ -954,6 +954,30 @@ class TestProgramCommands:
         freqs = scanner_in_prg.get_global_lockout_frequencies()
         assert [f.raw for f in freqs] == raws
 
+    def test_get_global_lockout_frequencies_ceiling_exhausted_raises_and_drains(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """If the sentinel is never seen, the ceiling exhausts and raises.
+
+        202 non-sentinel frames are queued (one more than the loop bound of
+        ``_MAX_LOCKOUT_FREQS + 1`` = 201) so the `for` loop never hits
+        `break` and instead falls through to `else`, which must mark the
+        protocol for drain and raise `CommandError`.
+        """
+        for i in range(202):
+            mock_transport.queue_response(f"GLF,{1500000 + i:08d}")
+
+        with pytest.raises(CommandError, match="safety ceiling"):
+            scanner_in_prg.get_global_lockout_frequencies()
+
+        assert mock_transport.reset_input_buffer_calls == 0
+
+        mock_transport.queue_response("GLF,00000000")
+        freqs = scanner_in_prg.get_global_lockout_frequencies()
+
+        assert mock_transport.reset_input_buffer_calls == 1
+        assert freqs == []
+
     def test_get_global_lockout_frequencies_two_calls_return_same_full_list(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
