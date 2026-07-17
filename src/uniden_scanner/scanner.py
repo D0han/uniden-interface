@@ -234,12 +234,30 @@ class Scanner:
             self._in_program_mode = True
 
     def _exit_program_mode(self) -> None:
-        """Idempotent, lock-atomic: no-op if not in program mode."""
+        """Idempotent, lock-atomic: no-op if not in program mode.
+
+        Always clears ``_in_program_mode`` after an EPG attempt (via the
+        ``finally``), so the library never trusts a stale "in program mode"
+        flag when EPG fails — the safe direction (a wrongly-cleared flag just
+        costs one idempotent PRG re-entry next command; a wrongly-retained
+        flag causes NG failures).
+        """
         with self._locked():
             if not self._in_program_mode:
                 return
-            self._execute("EPG")
-            self._in_program_mode = False
+            try:
+                self._execute("EPG")
+            except CommandNotAvailableError:
+                # EPG NG => device is provably already OUT of program mode;
+                # absorb (not an error). finally still clears the flag.
+                return
+            except (CommandError, TransportError) as exc:
+                # State unknown (ERR / timeout / connection loss): surface a
+                # typed ProgramModeError, distinguishable from an ordinary
+                # command failure. finally still clears the flag.
+                raise ProgramModeError("Failed to exit program mode; state reset") from exc
+            finally:
+                self._in_program_mode = False
 
     def _ensure_program_mode(self) -> None:
         """Lazily enter program mode if not already in it, atomically."""

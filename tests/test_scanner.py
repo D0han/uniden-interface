@@ -138,6 +138,38 @@ class TestProgramMode:
             scanner._enter_program_mode()
         assert not scanner._in_program_mode
 
+    def test_exit_program_mode_noop_when_not_in_prg(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        scanner._exit_program_mode()  # must not raise or send anything
+        assert mock_transport.get_sent() == []
+
+    def test_exit_program_mode_absorbs_epg_ng(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """EPG,NG means the device is provably already out of program mode."""
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("EPG,NG")
+        scanner._exit_program_mode()  # must not raise
+        assert not scanner._in_program_mode
+
+    def test_exit_program_mode_raises_program_mode_error_on_timeout(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """An EPG timeout leaves state unknown, so it's wrapped as ProgramModeError.
+
+        The flag must still be cleared via the finally, even though it raises.
+        """
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        timeout_exc = TransportTimeoutError("no response")
+        mock_transport.queue_error(timeout_exc)
+        with pytest.raises(ProgramModeError, match="Failed to exit program mode") as exc_info:
+            scanner._exit_program_mode()
+        assert exc_info.value.__cause__ is timeout_exc
+        assert not scanner._in_program_mode
+
     def test_context_manager(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("PRG,OK")
         mock_transport.queue_response("EPG,OK")
