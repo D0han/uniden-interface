@@ -181,6 +181,17 @@ class TestCLI:
         assert result.exit_code == 2
         assert "does not exist" in result.output
 
+    def test_upload_malformed_json_gives_clean_error(self) -> None:
+        """Malformed JSON passed to upload must not dump a raw traceback."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("bad.json", "w", encoding="utf-8") as f:
+                f.write("{not json")
+            result = runner.invoke(main, [*_T, "upload", "-f", "json", "bad.json"])
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:")
+        assert "Traceback" not in result.output
+
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_volume_set(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()

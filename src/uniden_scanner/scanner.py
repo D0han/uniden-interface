@@ -10,7 +10,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from uniden_scanner.chirp import import_chirp_csv
 from uniden_scanner.ctcss_dcs import display_to_wire_code
@@ -916,7 +916,14 @@ class Scanner:
         ``import_channels_csv`` for why. A repeated channel index is logged
         as a warning, not a hard failure.
         """
-        data: list[dict[str, Any]] = json.loads(json_text)
+        try:
+            data = json.loads(json_text)
+        except json.JSONDecodeError as exc:
+            raise ValidationError(f"Invalid JSON: {exc}") from exc
+        if not isinstance(data, list):
+            raise ValidationError(
+                f"JSON import expects a top-level array, got {type(data).__name__}"
+            )
         if len(data) > Scanner._MAX_CHANNELS:
             _log.warning("JSON import: truncated to %d channels (max)", Scanner._MAX_CHANNELS)
             data = data[: Scanner._MAX_CHANNELS]

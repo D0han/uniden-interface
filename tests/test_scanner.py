@@ -1776,6 +1776,21 @@ class TestImportExport:
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
 
+    def test_json_import_rejects_malformed_json(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        with pytest.raises(ValidationError, match="Invalid JSON"):
+            scanner.import_channels_json("{not json")
+        assert mock_transport.get_sent() == []
+
+    @pytest.mark.parametrize("json_text", ["42", "null"])
+    def test_json_import_rejects_non_array_top_level(
+        self, scanner: Scanner, mock_transport: MockTransport, json_text: str
+    ) -> None:
+        with pytest.raises(ValidationError, match="expects a top-level array"):
+            scanner.import_channels_json(json_text)
+        assert mock_transport.get_sent() == []
+
     def test_csv_import_truncates_at_500_channel_cap(
         self, scanner: Scanner, caplog: pytest.LogCaptureFixture
     ) -> None:
