@@ -657,18 +657,32 @@ class TestNonProgramCommands:
             assert scanner.get_signal_strength() is None
         assert "Unparseable PWR response" in caplog.text
 
-    def test_get_battery_level_timeout_returns_none_and_logs(
-        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    def test_get_battery_level_timeout_propagates(
+        self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError):
+            scanner.get_battery_level()
+
+    def test_get_battery_level_not_available_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_response("BAV,NG")
         with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
             assert scanner.get_battery_level() is None
         assert "BAV probe failed" in caplog.text
 
-    def test_get_signal_strength_timeout_returns_none_and_logs(
-        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    def test_get_signal_strength_timeout_propagates(
+        self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_raw(b"")
+        with pytest.raises(TransportTimeoutError):
+            scanner.get_signal_strength()
+
+    def test_get_signal_strength_not_available_returns_none_and_logs(
+        self, scanner: Scanner, mock_transport: MockTransport, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_transport.queue_response("PWR,NG")
         with caplog.at_level("DEBUG", logger="uniden_scanner.scanner"):
             assert scanner.get_signal_strength() is None
         assert "PWR probe failed" in caplog.text

@@ -11,7 +11,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from uniden_scanner.exceptions import CommandError, ConnectionLostError, TransportError
+from uniden_scanner.exceptions import (
+    CommandError,
+    ConnectionLostError,
+    TransportError,
+    TransportTimeoutError,
+)
 from uniden_scanner.models import (
     Modulation,
     ScannerStatus,
@@ -185,19 +190,19 @@ class TestGetStatus:
         result = scanner.get_signal_strength()
         assert result is None
 
-    def test_get_signal_strength_timeout_returns_none(
+    def test_get_signal_strength_timeout_propagates(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_raw(b"")
-        result = scanner.get_signal_strength()
-        assert result is None
+        with pytest.raises(TransportTimeoutError):
+            scanner.get_signal_strength()
 
-    def test_get_battery_level_timeout_returns_none(
+    def test_get_battery_level_timeout_propagates(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_raw(b"")
-        result = scanner.get_battery_level()
-        assert result is None
+        with pytest.raises(TransportTimeoutError):
+            scanner.get_battery_level()
 
 
 # ---------------------------------------------------------------------------
@@ -733,6 +738,29 @@ class TestScannerMonitor:
             _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
         )
         mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        monitor = ScannerMonitor(
+            scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        )
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+
+    def test_pwr_timeouts_count_toward_consecutive_timeout_disconnect(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """A PWR timeout must reach the monitor's disconnect heuristic, not be
+        swallowed to None by get_signal_strength() (E4 unblinding fix)."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+            mock_transport.queue_raw(b"")  # PWR times out
+        # Extra good cycles queued so a bug that fails to disconnect would keep polling.
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())
+            mock_transport.queue_response("PWR,512,1553125")
 
         monitor = ScannerMonitor(
             scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)

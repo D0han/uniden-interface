@@ -384,12 +384,18 @@ class Scanner:
         Returns an integer value representing battery level (e.g. 13),
         or ``None`` if the command is not supported.  The exact scale
         is undocumented.
+
+        A timeout propagates as :class:`TransportTimeoutError`; only a fast
+        ERR/NG response is treated as "unsupported" and swallowed to ``None``.
         """
         try:
             fields = self._execute("BAV")
-        except (CommandError, CommandNotAvailableError, TransportTimeoutError) as exc:
-            _log.debug("BAV probe failed: %s", exc)
+        except (CommandError, CommandNotAvailableError) as exc:
+            _log.debug("BAV probe failed (unsupported?): %s", exc)
             return None
+        # TransportTimeoutError now propagates: a no-response timeout is a comms
+        # problem the monitor's consecutive-timeout heuristic must see, not a
+        # silently-swallowed "unsupported".
         if not fields or not fields[0]:
             return None
         try:
@@ -403,12 +409,21 @@ class Scanner:
 
         Returns ``(rssi, frequency)`` where rssi is a raw 0-1023 A/D value,
         or ``None`` if the command is not supported by this scanner.
+
+        A timeout propagates as :class:`TransportTimeoutError`; only a fast
+        ERR/NG response is treated as "unsupported" and swallowed to ``None``.
+        On firmware where PWR times out rather than answering NG, a monitor
+        with ``include_signal_strength=True`` will count those timeouts toward
+        its disconnect heuristic — accepted tradeoff, see E4 fix-plan.
         """
         try:
             fields = self._execute("PWR")
-        except (CommandError, CommandNotAvailableError, TransportTimeoutError) as exc:
-            _log.debug("PWR probe failed: %s", exc)
+        except (CommandError, CommandNotAvailableError) as exc:
+            _log.debug("PWR probe failed (unsupported?): %s", exc)
             return None
+        # TransportTimeoutError now propagates: a no-response timeout is a comms
+        # problem the monitor's consecutive-timeout heuristic must see, not a
+        # silently-swallowed "unsupported".
         if not fields or len(fields) < 2:
             return None
         try:
