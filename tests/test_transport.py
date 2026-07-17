@@ -139,6 +139,30 @@ class TestMockTransportInjectionHooks:
         thread.join(timeout=2.0)
         assert result == [b"MDL,BC125AT\r"]
 
+    def test_reset_during_read_gate_wait_does_not_raise_attribute_error(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.queue_response("MDL,BC125AT")
+        gate = threading.Event()
+        t.read_gate = gate
+        errors: list[BaseException] = []
+
+        def reader() -> None:
+            try:
+                t.read_until(b"\r")
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=reader)
+        thread.start()
+        assert t.read_started.wait(timeout=2.0)
+        t.reset()
+        assert t.read_gate is None
+        gate.set()
+        thread.join(timeout=2.0)
+        assert not thread.is_alive()
+        assert not any(isinstance(e, AttributeError) for e in errors)
+
     def test_reset_clears_injection_hooks(self) -> None:
         t = MockTransport()
         t.open()

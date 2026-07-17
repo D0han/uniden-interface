@@ -114,10 +114,12 @@ class MockTransport:
         self.reset_input_buffer_calls: int = 0
 
     def open(self) -> None:
-        self._is_open = True
+        with self._lock:
+            self._is_open = True
 
     def close(self) -> None:
-        self._is_open = False
+        with self._lock:
+            self._is_open = False
 
     def write(self, data: bytes) -> None:
         with self._lock:
@@ -131,9 +133,10 @@ class MockTransport:
             self._sent.append(data)
 
     def read_until(self, terminator: bytes, max_bytes: int | None = None) -> bytes:
-        if self.read_gate is not None:
+        gate = self.read_gate
+        if gate is not None:
             self.read_started.set()
-            self.read_gate.wait(timeout=5.0)
+            gate.wait(timeout=5.0)
         with self._lock:
             if not self._is_open:
                 raise TransportError("Transport not open")
@@ -187,8 +190,9 @@ class MockTransport:
 
     def raise_on_write(self, exc: Exception, after: int = 0) -> None:
         """Arm `write` to raise `exc` after `after` further successful writes."""
-        self._write_exc = exc
-        self._write_after = after
+        with self._lock:
+            self._write_exc = exc
+            self._write_after = after
 
     def get_sent(self) -> list[str]:
         """Return all sent commands as decoded strings (without CR)."""
