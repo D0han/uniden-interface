@@ -1678,6 +1678,17 @@ class TestImportExport:
             scanner.import_channels_csv(csv_text)
         assert mock_transport.get_sent() == []
 
+    def test_csv_import_rejects_overflowing_exponent_frequency(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,1E+1000000,,FM,0,2,False,False\n"
+        )
+        with pytest.raises(ValidationError, match="CSV row 1"):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
     def test_csv_import_warns_on_duplicate_index(
         self, scanner: Scanner, caplog: pytest.LogCaptureFixture
     ) -> None:

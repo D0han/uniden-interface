@@ -79,11 +79,11 @@ class Frequency:
         """Create from a MHz string or Decimal (e.g. '155.3125')."""
         try:
             d = Decimal(str(mhz))
-        except decimal.InvalidOperation as exc:
+            if not d.is_finite():
+                raise ValidationError(f"Frequency must be a finite number, got {mhz!r}")
+            scaled = d * 10000
+        except decimal.DecimalException as exc:
             raise ValidationError(f"Invalid frequency: {mhz!r}") from exc
-        if not d.is_finite():
-            raise ValidationError(f"Frequency must be a finite number, got {mhz!r}")
-        scaled = d * 10000
         if scaled != scaled.to_integral_value():
             raise ValidationError(f"Frequency must have at most 4 decimal places, got {mhz!r}")
         return cls(raw=int(scaled))

@@ -80,6 +80,14 @@ class TestFrequency:
         with pytest.raises(ValidationError, match="Invalid frequency"):
             Frequency.from_mhz("1.2.3")
 
+    def test_from_mhz_rejects_overflowing_exponent(self) -> None:
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz("1E+1000000")
+
+    def test_from_mhz_rejects_negative_overflowing_exponent(self) -> None:
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz("-1E+1000000")
+
     def test_wire_format_zero_padded(self) -> None:
         f = Frequency(raw=1553125)
         assert f.wire_format == "01553125"
