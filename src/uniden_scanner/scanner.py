@@ -138,6 +138,17 @@ class Scanner:
         """Return the baud rate of the underlying transport."""
         return self._transport.baudrate
 
+    @property
+    def in_program_mode(self) -> bool:
+        """Whether the scanner is believed to be in program (remote) mode.
+
+        Reflects the library's tracked state. After a swallowed close()/EPG
+        failure this may be the only signal the device could still be in
+        remote mode with a frozen display.
+        """
+        with self._locked():
+            return self._in_program_mode
+
     def __enter__(self) -> Scanner:
         with self._locked():
             if not self._transport.is_open:
@@ -303,18 +314,23 @@ class Scanner:
     def exit_program_mode(self) -> None:
         """Exit program mode if currently in it, resuming normal scanning.
 
-        For callers who only used a single program-mode getter/setter and
-        want to resume scanning without closing the connection.
-
-        This is an unconditional force-exit: it resets the ``program_mode()``
-        depth counter to zero, so it is incompatible with any currently open
-        (overlapping) ``program_mode()`` context — a caller with an open
-        context that later exits will find program mode already gone and
-        won't re-enter it.
+        Unconditional force-exit: resets the ``program_mode()`` depth counter
+        to zero, so it is incompatible with any currently open (overlapping)
+        ``program_mode()`` context — such a context, on its own exit, will find
+        program mode already gone and won't re-enter it.
         """
         with self._locked():
-            self._exit_program_mode()
-            self._pm_depth = 0
+            if self._pm_depth > 0:
+                _log.warning(
+                    "exit_program_mode() force-exiting while %d program_mode() "
+                    "context(s) are still open; those contexts will no longer be "
+                    "in program mode",
+                    self._pm_depth,
+                )
+            try:
+                self._exit_program_mode()
+            finally:
+                self._pm_depth = 0
 
     # --- Non-program-mode commands ---
 

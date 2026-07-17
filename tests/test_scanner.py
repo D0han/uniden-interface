@@ -337,6 +337,59 @@ class TestProgramMode:
         assert sent.count("PRG") == 1
         assert sent.count("EPG") == 1
 
+    def test_public_exit_program_mode_warns_when_context_still_open(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Force-exiting while a program_mode() context is open must warn."""
+        mock_transport.queue_response("PRG,OK")
+        with scanner.program_mode():
+            assert scanner._pm_depth == 1
+            mock_transport.queue_response("EPG,OK")
+            with caplog.at_level("WARNING", logger="uniden_scanner.scanner"):
+                scanner.exit_program_mode()
+            assert "1 program_mode()" in caplog.text
+            assert scanner._pm_depth == 0
+        assert scanner._pm_depth == 0
+
+    def test_public_exit_program_mode_no_warning_when_nothing_open(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_response("EPG,OK")
+        with caplog.at_level("WARNING", logger="uniden_scanner.scanner"):
+            scanner.exit_program_mode()
+        assert caplog.text == ""
+        assert scanner._pm_depth == 0
+
+    def test_public_exit_program_mode_propagates_error_but_resets_pm_depth(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """The try/finally must still reset _pm_depth even when the EPG raises."""
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        scanner._pm_depth = 1
+        timeout_exc = TransportTimeoutError("no response")
+        mock_transport.queue_error(timeout_exc)
+        with pytest.raises(ProgramModeError, match="Failed to exit program mode"):
+            scanner.exit_program_mode()
+        assert scanner._pm_depth == 0
+
+    def test_in_program_mode_property(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("EPG,OK")
+        with scanner.program_mode():
+            assert scanner.in_program_mode is True
+        assert scanner.in_program_mode is False
+
 
 class TestProgramModeConcurrency:
     def test_concurrent_getters_send_single_prg(
