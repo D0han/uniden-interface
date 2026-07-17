@@ -533,11 +533,19 @@ class Scanner:
         snap = self.snapshot(include_channels=include_channels)
         try:
             yield self
-        except BaseException:
+        except BaseException as primary:
             try:
                 self.restore(snap)
             except Exception as restore_exc:
-                _log.warning("State restore failed during error unwind: %s", restore_exc)
+                _log.warning(
+                    "State restore failed during error unwind; scanner left in "
+                    "session configuration",
+                    exc_info=True,
+                )
+                primary.add_note(
+                    f"uniden_scanner: monitoring_session restore() also failed "
+                    f"({restore_exc!r}); device left in modified session config"
+                )
             raise
         else:
             self.restore(snap)

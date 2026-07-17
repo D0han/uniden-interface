@@ -396,15 +396,18 @@ class TestSnapshotRestore:
 
         with (
             caplog.at_level(logging.WARNING, logger="uniden_scanner.scanner"),
-            pytest.raises(ConnectionLostError, match="disconnected"),
+            pytest.raises(ConnectionLostError, match="disconnected") as exc_info,
             scanner.monitoring_session(),
         ):
             scanner.get_model()
 
-        assert any(
-            "restore also failed" in rec.message and "State restore failed" in rec.message
-            for rec in caplog.records
-        )
+        warning_records = [rec for rec in caplog.records if "State restore failed" in rec.message]
+        assert len(warning_records) == 1
+        assert warning_records[0].exc_info is not None
+        assert "restore also failed" in caplog.text  # traceback rendered via exc_info
+
+        notes = exc_info.value.__notes__
+        assert any("restore() also failed" in note for note in notes)
 
     def test_clean_exit_restore_failure_propagates(
         self, scanner: Scanner, mock_transport: MockTransport
