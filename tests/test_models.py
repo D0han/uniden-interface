@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from uniden_scanner.exceptions import CommandError, ValidationError
+from uniden_scanner.exceptions import CommandError, UnidenError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -297,6 +297,10 @@ class TestCloseCallSettings:
         with pytest.raises(CommandError):
             CloseCallSettings.from_wire_fields(["1", "0", "0", "1X110"])
 
+    def test_from_wire_fields_bad_mode_raises_command_error(self) -> None:
+        with pytest.raises(UnidenError):
+            CloseCallSettings.from_wire_fields(["X", "0", "0", "11111"])
+
 
 class TestSearchSettings:
     def test_roundtrip(self) -> None:
@@ -327,6 +331,10 @@ class TestCustomSearchRange:
     def test_from_wire_fields_too_short_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
             CustomSearchRange.from_wire_fields(["1", "0250000"])
+
+    def test_from_wire_fields_non_numeric_raises_command_error(self) -> None:
+        with pytest.raises(UnidenError):
+            CustomSearchRange.from_wire_fields(["1", "abc", "200"])
 
 
 class TestKeypadSettings:

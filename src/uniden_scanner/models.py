@@ -251,13 +251,16 @@ class CloseCallSettings:
     def from_wire_fields(cls, fields: list[str]) -> CloseCallSettings:
         if len(fields) < 4:
             raise CommandError(f"Malformed CLC response: {fields!r}")
-        return cls(
-            mode=CloseCallMode(int(fields[0])),
-            alert_beep=fields[1] == "1",
-            alert_light=fields[2] == "1",
-            bands=_parse_bitmask(fields[3], length=5),
-            cc_override=fields[4] == "1" if len(fields) > 4 else False,
-        )
+        try:
+            return cls(
+                mode=CloseCallMode(int(fields[0])),
+                alert_beep=fields[1] == "1",
+                alert_light=fields[2] == "1",
+                bands=_parse_bitmask(fields[3], length=5),
+                cc_override=fields[4] == "1" if len(fields) > 4 else False,
+            )
+        except (ValueError, IndexError) as exc:
+            raise CommandError(f"Malformed CLC response: {fields!r}") from exc
 
 
 @dataclass
@@ -292,11 +295,14 @@ class CustomSearchRange:
     def from_wire_fields(cls, fields: list[str]) -> CustomSearchRange:
         if len(fields) < 3:
             raise CommandError(f"Malformed CSP response: {fields!r}")
-        return cls(
-            index=int(fields[0]),
-            lower=Frequency(raw=int(fields[1])),
-            upper=Frequency(raw=int(fields[2])),
-        )
+        try:
+            return cls(
+                index=int(fields[0]),
+                lower=Frequency(raw=int(fields[1])),
+                upper=Frequency(raw=int(fields[2])),
+            )
+        except (ValueError, IndexError) as exc:
+            raise CommandError(f"Malformed CSP response: {fields!r}") from exc
 
 
 @dataclass
