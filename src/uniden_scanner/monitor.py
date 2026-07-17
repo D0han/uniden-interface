@@ -235,11 +235,7 @@ class ScannerMonitor:
             if rssi is not None:
                 status = dataclasses.replace(status, signal_strength=rssi)
 
-            with self._lock:
-                prev = self._last_status
-                self._last_status = status
-
-            self._process_status(status, prev, rssi)
+            self._process_status(status, rssi)
             stop_event.wait(self._config.poll_interval)
 
         # Loop exited: self-mark this generation as terminating so a concurrent
@@ -272,16 +268,8 @@ class ScannerMonitor:
     def _process_status(
         self,
         status: ScannerStatus,
-        prev: ScannerStatus | None,
         rssi: int | None,
     ) -> None:
-        changed = prev is None or status != prev
-        # Snapshot callback outside lock to avoid holding lock during call
-        status_cb = self.on_status_change if changed else None
-
-        now_receiving = status.is_receiving
-        was_receiving = prev is not None and prev.is_receiving
-
         start_cb: Callable[[TransmissionEvent], None] | None = None
         start_tx: TransmissionEvent | None = None
         end_cb: Callable[[TransmissionEvent], None] | None = None
@@ -290,6 +278,15 @@ class ScannerMonitor:
         hop_end_tx: TransmissionEvent | None = None
 
         with self._lock:
+            prev = self._last_status
+            self._last_status = status
+            changed = prev is None or status != prev
+            # Snapshot callback outside lock to avoid holding lock during call
+            status_cb = self.on_status_change if changed else None
+
+            now_receiving = status.is_receiving
+            was_receiving = prev is not None and prev.is_receiving
+
             # Transmission started
             if now_receiving and not was_receiving and self._current_tx is None:
                 self._debounce_since = None

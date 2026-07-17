@@ -1640,18 +1640,18 @@ class TestMonitorBranchCoverage:
         fake_now = [1000.0]
         monkeypatch.setattr(time, "monotonic", lambda: fake_now[0])
 
-        monitor._process_status(receiving, None, None)
+        monitor._process_status(receiving, None)
         assert monitor.current_transmission is not None
 
         # Squelch closes — still well inside the debounce window.
         fake_now[0] += 0.1
-        monitor._process_status(scanning, receiving, None)
+        monitor._process_status(scanning, None)
         assert ended == []
         assert monitor.current_transmission is not None
 
         # Time advances past the debounce window before the next poll.
         fake_now[0] += 1.0
-        monitor._process_status(scanning, scanning, None)
+        monitor._process_status(scanning, None)
 
         assert len(ended) == 1
         assert monitor.current_transmission is None
@@ -1686,20 +1686,20 @@ class TestMonitorBranchCoverage:
 
         monkeypatch.setattr("uniden_scanner.monitor.datetime", FakeDateTime)
 
-        monitor._process_status(receiving, None, None)
+        monitor._process_status(receiving, None)
         assert monitor.current_transmission is not None
 
         # Squelch closes — this wall-clock moment is the true close time.
         fake_monotonic[0] += 0.3
         fake_wall[0] = close_wall
-        monitor._process_status(scanning, receiving, None)
+        monitor._process_status(scanning, None)
         assert ended == []
 
         # Both clocks advance well past the debounce window before the next
         # poll — expiry is detected much later than the actual close.
         fake_monotonic[0] += 1.0
         fake_wall[0] = close_wall + timedelta(seconds=1.0)
-        monitor._process_status(scanning, scanning, None)
+        monitor._process_status(scanning, None)
 
         assert len(ended) == 1
         tx = ended[0]
@@ -1741,6 +1741,88 @@ class TestThreadSafety:
             t.join()
         assert len(errors) == 0
         assert len(results) == 100
+
+    def test_process_status_publishes_last_status_and_current_tx_under_one_lock_hold(
+        self, scanner: Scanner
+    ) -> None:
+        """Structural regression test for Finding 5 (C5): _last_status and
+        _current_tx must update within a single lock acquisition, not two
+        separate ones — otherwise a reader could observe is_receiving True
+        with current_transmission still None (or stale) mid-transition."""
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        real_lock = monitor._lock
+        acquire_count = 0
+
+        class CountingLock:
+            def __enter__(self) -> CountingLock:
+                nonlocal acquire_count
+                acquire_count += 1
+                real_lock.acquire()
+                return self
+
+            def __exit__(self, *exc: object) -> None:
+                real_lock.release()
+
+        monitor._lock = CountingLock()  # type: ignore[assignment]
+
+        receiving = ScannerStatus.from_glg_fields(
+            ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        )
+        monitor._process_status(receiving, None)
+
+        assert acquire_count == 1
+        assert monitor._last_status == receiving
+        assert monitor.current_transmission is not None
+
+    def test_reader_never_observes_receiving_without_current_transmission(
+        self, scanner: Scanner
+    ) -> None:
+        """Best-effort timing check for Finding 5 (C5): a reader thread
+        polling is_receiving then current_transmission in a tight loop must
+        never see a genuinely-receiving status paired with no transmission,
+        across the single write that flips both fields.
+
+        Note: this deliberately drives only ONE scanning->receiving
+        transition per reader lifetime (rather than alternating rapidly).
+        is_receiving and current_transmission are read via two separate
+        lock acquisitions, so hammering alternating transitions would let
+        the reader's two reads straddle a *later*, unrelated write (e.g. a
+        receiving->scanning finalize) and report a stale-True/fresh-None
+        pair that isn't the race this fix addresses. The structural
+        single-lock-acquisition test above is the primary assurance; this
+        is a secondary sanity check confined to one transition, observed
+        many times while the resulting state is held stable."""
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        scanning = ScannerStatus.from_glg_fields([])
+        receiving = ScannerStatus.from_glg_fields(
+            ["1553125", "FM", "0", "0", "", "", "CH1", "1", "0", "", "1"]
+        )
+
+        monitor._process_status(scanning, None)
+
+        inconsistent = []
+        stop = threading.Event()
+        reader_ready = threading.Event()
+
+        def reader() -> None:
+            reader_ready.set()
+            while not stop.is_set():
+                if monitor.is_receiving and monitor.current_transmission is None:
+                    inconsistent.append(True)
+
+        reader_thread = threading.Thread(target=reader)
+        reader_thread.start()
+        reader_ready.wait()
+        try:
+            monitor._process_status(receiving, None)
+            time.sleep(0.05)
+        finally:
+            stop.set()
+            reader_thread.join()
+
+        assert inconsistent == []
+        assert monitor.is_receiving
+        assert monitor.current_transmission is not None
 
 
 # ---------------------------------------------------------------------------
