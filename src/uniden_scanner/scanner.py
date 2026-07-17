@@ -975,7 +975,13 @@ class Scanner:
                 validate_ctcss_dcs(ch.ctcss_dcs)
                 if not ch.is_empty:
                     validate_frequency_range(ch.frequency.raw)
-            except (KeyError, ValueError, decimal.InvalidOperation, ValidationError) as exc:
+            except (
+                KeyError,
+                TypeError,
+                ValueError,
+                decimal.InvalidOperation,
+                ValidationError,
+            ) as exc:
                 raise ValidationError(f"CSV row {i}: {exc}") from exc
             if ch.index in seen_indices:
                 _log.warning("CSV row %d: duplicate channel index %d", i, ch.index)

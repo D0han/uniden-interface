@@ -1944,6 +1944,14 @@ class TestImportExport:
             scanner.import_channels_csv(csv_text)
         assert mock_transport.get_sent() == []
 
+    def test_csv_import_short_row_raises_validation_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        csv_text = "name,index\nfoo\n"
+        with pytest.raises(ValidationError, match="^CSV row 1:"):
+            scanner.import_channels_csv(csv_text)
+        assert mock_transport.get_sent() == []
+
     def test_csv_import_warns_on_duplicate_index(
         self, scanner: Scanner, caplog: pytest.LogCaptureFixture
     ) -> None:
