@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import pathlib
 import warnings
 
 import pytest
 
+import uniden_scanner.chirp
 from uniden_scanner.chirp import import_chirp_csv
 from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Modulation
@@ -211,3 +213,10 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             channels = import_chirp_csv(csv)
         assert channels == []
         assert any("2 skipped" in r.message for r in caplog.records)
+
+
+def test_chirp_module_has_no_scanner_reach_through():
+    """chirp.py must not import or reference scanner.py (scanner imports chirp, not the reverse)."""
+    source = pathlib.Path(uniden_scanner.chirp.__file__).read_text()
+    assert "uniden_scanner.scanner" not in source
+    assert "Scanner" not in source

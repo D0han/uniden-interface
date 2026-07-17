@@ -11,7 +11,12 @@ import warnings
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
 from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Channel, Delay, Frequency, Modulation
-from uniden_scanner.validators import FREQ_MAX_RAW, FREQ_MIN_RAW, validate_channel_name
+from uniden_scanner.validators import (
+    FREQ_MAX_RAW,
+    FREQ_MIN_RAW,
+    MAX_CHANNELS,
+    validate_channel_name,
+)
 
 _MODE_MAP = {"FM": Modulation.FM, "NFM": Modulation.NFM, "AM": Modulation.AM}
 
@@ -20,15 +25,13 @@ _log = logging.getLogger(__name__)
 
 def import_chirp_csv(csv_text: str) -> list[Channel]:
     """Import channels from a CHIRP CSV export."""
-    from uniden_scanner.scanner import Scanner
-
     reader = csv.DictReader(io.StringIO(csv_text))
     channels: list[Channel] = []
     skipped = 0
     for i, row in enumerate(reader, start=1):
-        if len(channels) >= Scanner._MAX_CHANNELS:
+        if len(channels) >= MAX_CHANNELS:
             warnings.warn(
-                f"CHIRP import: truncated to {Scanner._MAX_CHANNELS} channels (max)",
+                f"CHIRP import: truncated to {MAX_CHANNELS} channels (max)",
                 stacklevel=2,
             )
             break

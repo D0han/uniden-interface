@@ -46,6 +46,7 @@ from uniden_scanner.protocol import ProtocolHandler
 from uniden_scanner.transport import SerialTransport, Transport
 from uniden_scanner.validators import (
     FREQ_MAX_RAW,
+    MAX_CHANNELS,
     contains_control_chars,
     validate_channel_index,
     validate_channel_name,
@@ -949,7 +950,7 @@ class Scanner:
 
         return Frequency(raw=raw_int)
 
-    _MAX_CHANNELS = 500
+    _MAX_CHANNELS = MAX_CHANNELS
 
     @staticmethod
     def import_channels_csv(csv_text: str) -> list[Channel]:
