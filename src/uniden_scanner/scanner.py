@@ -6,7 +6,6 @@ import csv
 import io
 import json
 import logging
-import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -413,20 +412,12 @@ class Scanner:
 
     # --- Raw protocol access ---
 
-    _RAW_FORBIDDEN = re.compile(r"[\r\n]")
-
     def execute_raw(self, command: str, params: list[str] | None = None) -> list[str]:
         """Send an arbitrary command and return raw parsed response fields.
 
-        Thread-safe but performs no validation or program-mode management.
-        Useful for experimenting with undocumented commands.
+        Thread-safe but performs no program-mode management. Framing-character
+        validation is enforced one layer down by ProtocolHandler.execute.
         """
-        if self._RAW_FORBIDDEN.search(command):
-            raise ValidationError(f"Command contains illegal characters: {command!r}")
-        if params:
-            for p in params:
-                if self._RAW_FORBIDDEN.search(p) or "," in p:
-                    raise ValidationError(f"Param contains illegal characters: {p!r}")
         return self._execute(command, params)
 
     _SEND_RAW_MAX_LEN = 256
