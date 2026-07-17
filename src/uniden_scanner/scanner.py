@@ -160,10 +160,11 @@ class Scanner:
             if self._in_program_mode:
                 try:
                     self._exit_program_mode()
-                except Exception as exc:
-                    _log.warning("Failed to exit program mode on close: %s", exc)
+                except Exception:
+                    _log.warning("Failed to exit program mode on close", exc_info=True)
             if self._transport.is_open:
                 self._transport.close()
+            self._pm_depth = 0
 
     @contextmanager
     def _locked(self) -> Iterator[None]:

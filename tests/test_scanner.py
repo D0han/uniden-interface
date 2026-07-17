@@ -99,6 +99,66 @@ class TestLifecycle:
         assert not mock_transport.is_open  # transport still closed despite EPG failure
         assert "Failed to exit program mode on close" in caplog.text
 
+    def test_close_resets_pm_depth_when_epg_succeeds(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """close() must zero _pm_depth even when an open program_mode() context is abandoned."""
+        mock_transport.queue_response("PRG,OK")
+        with scanner.program_mode():
+            assert scanner._pm_depth == 1
+            mock_transport.queue_response("EPG,OK")
+            scanner.close()
+            assert scanner._pm_depth == 0
+        # The abandoned context's own exit must not resurrect a nonzero depth.
+        assert scanner._pm_depth == 0
+
+    def test_close_swallows_epg_timeout_logs_traceback_and_resets_pm_depth(
+        self,
+        scanner: Scanner,
+        mock_transport: MockTransport,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """An EPG timeout is wrapped as ProgramModeError by _exit_program_mode; close()
+
+        must still swallow it (not raise), log the full traceback via
+        exc_info=True, and reset _pm_depth to 0.
+        """
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        scanner._pm_depth = 1
+        timeout_exc = TransportTimeoutError("no response")
+        mock_transport.queue_error(timeout_exc)
+        with caplog.at_level("WARNING", logger="uniden_scanner.scanner"):
+            scanner.close()  # must not raise despite the wrapped ProgramModeError
+        assert not mock_transport.is_open
+        assert scanner._pm_depth == 0
+        [record] = [
+            r for r in caplog.records if "Failed to exit program mode on close" in r.getMessage()
+        ]
+        assert record.exc_info is not None
+        assert record.exc_info[0] is ProgramModeError
+
+    def test_reopen_after_close_swallowed_epg_failure_resends_prg(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """After a close() that swallowed an EPG failure, reopening via __enter__ and
+
+        issuing a program-mode getter must re-send PRG (the flag was already cleared
+        by _exit_program_mode's own finally, not by close()).
+        """
+        mock_transport.queue_response("PRG,OK")
+        scanner._enter_program_mode()
+        mock_transport.queue_error(TransportTimeoutError("no response"))
+        scanner.close()
+        assert not scanner._in_program_mode
+
+        with scanner:
+            assert mock_transport.is_open
+            mock_transport.queue_response("PRG,OK")
+            mock_transport.queue_response("BLT,AF")
+            scanner.get_backlight()
+            assert "PRG" in mock_transport.get_sent()
+
     def test_enter_reopens_previously_closed_transport(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
