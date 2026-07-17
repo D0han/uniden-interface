@@ -301,13 +301,11 @@ class Scanner:
 
     def get_model(self) -> str:
         """MDL — Get scanner model name."""
-        fields = self._execute("MDL")
-        return fields[0] if fields else ""
+        return _first(self._execute("MDL"), "MDL")
 
     def get_version(self) -> str:
         """VER — Get firmware version."""
-        fields = self._execute("VER")
-        return fields[0] if fields else ""
+        return _first(self._execute("VER"), "VER")
 
     def get_volume(self) -> int:
         """VOL — Get current volume level (0-15)."""

@@ -357,9 +357,23 @@ class TestNonProgramCommands:
         mock_transport.queue_response("MDL,BC125AT")
         assert scanner.get_model() == "BC125AT"
 
+    def test_get_model_raises_on_empty_response(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("MDL")
+        with pytest.raises(CommandError, match="Empty response for MDL"):
+            scanner.get_model()
+
     def test_get_version(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("VER,Version 1.01.00")
         assert scanner.get_version() == "Version 1.01.00"
+
+    def test_get_version_raises_on_empty_response(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("VER")
+        with pytest.raises(CommandError, match="Empty response for VER"):
+            scanner.get_version()
 
     def test_get_volume(self, scanner: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("VOL,8")
