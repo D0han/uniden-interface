@@ -2337,6 +2337,59 @@ class TestConnectionLostCallback:
         assert len(calls) == 1
         assert scanner._in_lost_callback is False
 
+    def test_cross_thread_connection_lost_not_suppressed(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """A slow on_connection_lost running on one thread must not suppress
+
+        another thread's independent ConnectionLostError — the reentrancy
+        guard is per-thread (threading.local), not a shared instance flag.
+        """
+        mock_transport.queue_error(ConnectionLostError("unplugged on A"))
+        mock_transport.queue_error(ConnectionLostError("unplugged on B"))
+
+        a_started = threading.Event()
+        release_a = threading.Event()
+        calls: list[tuple[str, BaseException]] = []
+        thread_a: list[threading.Thread] = []
+
+        def on_lost(exc: TransportError) -> None:
+            if threading.current_thread() is thread_a[0]:
+                a_started.set()
+                release_a.wait(timeout=5.0)
+                calls.append(("A", exc))
+            else:
+                calls.append(("B", exc))
+
+        scanner.on_connection_lost = on_lost
+        a_result: list[BaseException] = []
+
+        def call_a() -> None:
+            try:
+                scanner.get_model()
+            except ConnectionLostError as exc:
+                a_result.append(exc)
+
+        t = threading.Thread(target=call_a)
+        thread_a.append(t)
+        t.start()
+
+        assert a_started.wait(timeout=2.0)
+
+        # Thread A's callback is blocked, but the scanner lock was already
+        # released before it fired — a concurrent call from this (B) thread
+        # must still record and fire its own ConnectionLostError.
+        with pytest.raises(ConnectionLostError):
+            scanner.get_version()
+
+        release_a.set()
+        t.join(timeout=2.0)
+        assert not t.is_alive()
+
+        assert len(a_result) == 1
+        assert [name for name, _ in calls] == ["B", "A"]
+        assert scanner._in_lost_callback is False
+
     def test_timeout_does_not_fire_connection_lost(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:

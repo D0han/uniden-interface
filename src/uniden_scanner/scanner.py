@@ -97,8 +97,21 @@ class Scanner:
         self._pending_lost: (
             tuple[Callable[[ConnectionLostError], None], ConnectionLostError] | None
         ) = None
-        self._in_lost_callback = False
+        self._lost_cb = threading.local()
         self.on_connection_lost: Callable[[TransportError], None] | None = None
+
+    @property
+    def _in_lost_callback(self) -> bool:
+        """Per-thread re-entrancy guard for the connection-lost callback.
+
+        Backed by ``threading.local`` so one thread's callback in flight
+        doesn't suppress another thread's independent ``ConnectionLostError``.
+        """
+        return getattr(self._lost_cb, "active", False)
+
+    @_in_lost_callback.setter
+    def _in_lost_callback(self, value: bool) -> None:
+        self._lost_cb.active = value
 
     @classmethod
     def connect(cls, port: str, baudrate: int = 9600, timeout: float = 2.0) -> Scanner:
