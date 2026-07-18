@@ -230,7 +230,7 @@ class TestSerialTransportOpenErrors:
         monkeypatch.setattr(
             "uniden_scanner.transport.serial_module.serial_for_url", raise_value_error
         )
-        transport = SerialTransport("sokcet://bad-url", 9600, 1.0)
+        transport = SerialTransport("socket://bad-url", 9600, 1.0)
         with pytest.raises(TransportError, match="unknown protocol"):
             transport.open()
         assert not transport.is_open
@@ -254,6 +254,78 @@ class TestSerialTransportOpenErrors:
         transport.open()
         assert transport.is_open
         assert len(fake_serials) == 1
+
+
+class TestSerialTransportUrlSchemeAllowList:
+    def test_hwgrep_scheme_is_rejected(self) -> None:
+        transport = SerialTransport("hwgrep://VID:PID", 9600, 1.0)
+        with pytest.raises(TransportError, match="Disallowed serial URL scheme 'hwgrep'"):
+            transport.open()
+
+    def test_spy_file_option_is_rejected(self) -> None:
+        transport = SerialTransport("spy:///dev/ttyACM0?file=/tmp/x", 9600, 1.0)
+        with pytest.raises(TransportError, match="arbitrary file write"):
+            transport.open()
+
+    def test_spy_wrapping_socket_with_file_option_is_rejected(self) -> None:
+        transport = SerialTransport("spy://socket://192.168.1.10:54321?file=/tmp/x", 9600, 1.0)
+        with pytest.raises(TransportError, match="arbitrary file write"):
+            transport.open()
+        assert not transport.is_open
+
+    def test_spy_without_file_option_passes_gate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[str] = []
+
+        def fake_serial_for_url(port: str, *args: object, **kwargs: object) -> object:
+            seen.append(port)
+            return object()
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", fake_serial_for_url
+        )
+        transport = SerialTransport("spy:///dev/ttyACM0", 9600, 1.0)
+        transport.open()
+        assert seen == ["spy:///dev/ttyACM0"]
+
+    def test_spy_wrapping_socket_without_file_option_passes_gate(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fake_serial_for_url(port: str, *args: object, **kwargs: object) -> object:
+            return object()
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", fake_serial_for_url
+        )
+        transport = SerialTransport("spy://socket://192.168.1.10:54321", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
+
+    def test_socket_scheme_passes_gate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def fake_serial_for_url(port: str, *args: object, **kwargs: object) -> object:
+            return object()
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", fake_serial_for_url
+        )
+        transport = SerialTransport("socket://127.0.0.1:54321", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
+
+    def test_rfc2217_scheme_passes_gate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def fake_serial_for_url(port: str, *args: object, **kwargs: object) -> object:
+            return object()
+
+        monkeypatch.setattr(
+            "uniden_scanner.transport.serial_module.serial_for_url", fake_serial_for_url
+        )
+        transport = SerialTransport("rfc2217://192.168.1.10:2217", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
+
+    def test_plain_device_path_passes_gate(self, fake_serials: list[object]) -> None:
+        transport = SerialTransport("/dev/ttyUSB0", 9600, 1.0)
+        transport.open()
+        assert transport.is_open
 
 
 class TestSerialTransportCloseOpen:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import threading
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from urllib.parse import parse_qs, urlsplit
 
 import serial as serial_module
 
@@ -12,6 +13,13 @@ from uniden_scanner.exceptions import ConnectionLostError, TransportError
 
 if TYPE_CHECKING:
     import serial
+
+# Schemes pyserial's serial_for_url dispatches on that this project actually
+# documents/uses (README: direct TCP, RFC 2217, spy debugging wrapper).
+# Anything else (e.g. spy's own arbitrary-file-write sink, see below) is
+# rejected by default since serial_for_url treats the port string as code,
+# not just an address.
+_ALLOWED_URL_SCHEMES = frozenset({"socket", "rfc2217", "spy"})
 
 
 @runtime_checkable
@@ -32,7 +40,17 @@ class Transport(Protocol):
 
 
 class SerialTransport:
-    """Transport using pyserial for real scanner communication."""
+    """Transport using pyserial for real scanner communication.
+
+    Security: `port` is a trust boundary, not just a device identifier.
+    pyserial's serial_for_url dispatches on URL scheme (socket://, rfc2217://,
+    spy://, ...); some handlers are powerful sinks (e.g. spy://...?file=PATH
+    writes to an arbitrary file, socket://host:port connects to an arbitrary
+    host). `open()` enforces an allow-list of schemes this project documents
+    and additionally blocks spy://'s `file=` option. Even so, `port` should
+    only ever come from a trusted caller (CLI flag, local config) — never
+    from untrusted/remote input, allow-list notwithstanding.
+    """
 
     def __init__(self, port: str, baudrate: int = 9600, timeout: float = 2.0) -> None:
         self._port = port
@@ -43,12 +61,29 @@ class SerialTransport:
     def open(self) -> None:
         if self._serial is not None:
             self.close()
+        self._check_url_scheme()
         try:
             self._serial = serial_module.serial_for_url(
                 self._port, self._baudrate, timeout=self._timeout
             )
         except (serial_module.SerialException, ValueError) as e:
             raise TransportError(f"Failed to open {self._port}: {e}") from e
+
+    def _check_url_scheme(self) -> None:
+        """Reject undocumented serial URL schemes and spy://'s file= sink."""
+        if "://" not in self._port:
+            return  # plain OS device path (e.g. /dev/ttyUSB0, COM3)
+        scheme = self._port.split("://", 1)[0].lower()
+        if scheme not in _ALLOWED_URL_SCHEMES:
+            raise TransportError(
+                f"Disallowed serial URL scheme {scheme!r}; allowed: "
+                f"{sorted(_ALLOWED_URL_SCHEMES)} or a plain device path"
+            )
+        if scheme == "spy" and "file" in parse_qs(urlsplit(self._port).query):
+            raise TransportError(
+                "spy:// URLs with a 'file' option are disallowed "
+                "(arbitrary file write); omit 'file' to log to stderr instead"
+            )
 
     def close(self) -> None:
         if self._serial is not None:

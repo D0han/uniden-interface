@@ -1016,10 +1016,10 @@ class TestCLIErrors:
         )
 
         runner = CliRunner()
-        result = runner.invoke(main, ["-p", "sokcet://127.0.0.1:54321", "-b", "9600", "info"])
+        result = runner.invoke(main, ["-p", "socket://127.0.0.1:54321", "-b", "9600", "info"])
         assert result.exit_code == 1
-        assert "Error: Failed to open sokcet://127.0.0.1:54321" in result.output
-        assert "port: sokcet://127.0.0.1:54321" in result.output
+        assert "Error: Failed to open socket://127.0.0.1:54321" in result.output
+        assert "port: socket://127.0.0.1:54321" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_validation_error_no_hint(self, mock_connect: MagicMock) -> None:
