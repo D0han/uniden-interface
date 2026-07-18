@@ -2627,3 +2627,9 @@ class TestPackageExports:
 
         assert PackageTransportTimeoutError is TransportTimeoutError
         assert "TransportTimeoutError" in __import__("uniden_scanner").__all__
+
+    def test_transport_protocol_importable_from_package_root(self) -> None:
+        from uniden_scanner import SerialTransport, Transport
+
+        assert "Transport" in __import__("uniden_scanner").__all__
+        assert isinstance(SerialTransport("/dev/ttyUSB0"), Transport)

@@ -36,7 +36,7 @@ from uniden_scanner.models import (
 )
 from uniden_scanner.monitor import MonitorConfig, ScannerMonitor, TransmissionEvent
 from uniden_scanner.scanner import Scanner
-from uniden_scanner.transport import MockTransport, SerialTransport
+from uniden_scanner.transport import MockTransport, SerialTransport, Transport
 
 __version__ = version("uniden-scanner")
 
@@ -68,6 +68,7 @@ __all__ = [
     "SerialTransport",
     "ServiceSearchGroup",
     "TransmissionEvent",
+    "Transport",
     "TransportError",
     "TransportTimeoutError",
     "UnidenError",
