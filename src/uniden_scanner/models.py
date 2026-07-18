@@ -309,17 +309,28 @@ class CustomSearchRange:
 class KeypadSettings:
     """Keypad lock and beep settings (KBP command)."""
 
+    # CAVEAT (unverified against hardware, 2026-07-16): KBP field order and beep-level
+    # encoding (LEVEL 0=on/99=off, then LOCK 0/1) are taken from the BC125AT Operation
+    # Spec, not confirmed on a physical UBC125XLT. Round 2's BacklightMode AO/AF fix was
+    # the same class of guess. If hardware shows the previous mapping was right, revert
+    # this commit — it is deliberately isolated.
+    _KBP_BEEP_ON = "0"  # BC125AT KBP LEVEL: 0 = Auto/on
+    _KBP_BEEP_OFF = "99"  # 99 = OFF
+
     lock: bool = False
     beep: bool = True
 
     def to_wire_params(self) -> list[str]:
-        return ["1" if self.lock else "0", "1" if self.beep else "0"]
+        return [
+            self._KBP_BEEP_ON if self.beep else self._KBP_BEEP_OFF,
+            "1" if self.lock else "0",
+        ]
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> KeypadSettings:
         if len(fields) < 2:
             raise CommandError(f"Malformed KBP response: {fields!r}")
-        return cls(lock=fields[0] == "1", beep=fields[1] == "1")
+        return cls(beep=fields[0] == cls._KBP_BEEP_ON, lock=fields[1] == "1")
 
 
 def channel_to_dict(ch: Channel) -> dict[str, Any]:

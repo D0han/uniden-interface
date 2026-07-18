@@ -743,7 +743,7 @@ class TestProgramCommands:
         assert "CLR" in mock_transport.get_sent()
 
     def test_get_keypad(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
-        mock_transport.queue_response("KBP,1,0")
+        mock_transport.queue_response("KBP,99,1")
         kbp = scanner_in_prg.get_keypad()
         assert kbp.lock is True
         assert kbp.beep is False
@@ -751,7 +751,7 @@ class TestProgramCommands:
     def test_set_keypad(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("KBP,OK")
         scanner_in_prg.set_keypad(KeypadSettings(lock=False, beep=True))
-        assert "KBP,0,1" in mock_transport.get_sent()
+        assert "KBP,0,0" in mock_transport.get_sent()
 
     def test_get_priority(self, scanner_in_prg: Scanner, mock_transport: MockTransport) -> None:
         mock_transport.queue_response("PRI,2")

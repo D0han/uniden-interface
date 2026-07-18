@@ -349,6 +349,23 @@ class TestKeypadSettings:
         with pytest.raises(CommandError):
             KeypadSettings.from_wire_fields(["1"])
 
+    def test_to_wire_params_lock_no_beep(self) -> None:
+        # CAVEAT (unverified against hardware): pins BC125AT KBP LEVEL/LOCK mapping.
+        assert KeypadSettings(lock=True, beep=False).to_wire_params() == ["99", "1"]
+
+    def test_to_wire_params_no_lock_beep(self) -> None:
+        assert KeypadSettings(lock=False, beep=True).to_wire_params() == ["0", "0"]
+
+    def test_from_wire_fields_beep_on_lock_on(self) -> None:
+        kbp = KeypadSettings.from_wire_fields(["0", "1"])
+        assert kbp.beep is True
+        assert kbp.lock is True
+
+    def test_from_wire_fields_beep_off_lock_off(self) -> None:
+        kbp = KeypadSettings.from_wire_fields(["99", "0"])
+        assert kbp.beep is False
+        assert kbp.lock is False
+
 
 class TestChannelDictConversion:
     def test_roundtrip(self) -> None:
