@@ -81,6 +81,13 @@ class TestScannerStatusParsing:
         assert not status.is_scanning  # frequency present
         assert not status.squelch_open
 
+    def test_squelch_open_with_empty_frequency(self) -> None:
+        """Squelch reported open but frequency field empty: not a real reception."""
+        fields = ["", "FM", "0", "0", "", "", "Police", "1", "0", "", "42"]
+        status = ScannerStatus.from_glg_fields(fields)
+        assert status.squelch_open
+        assert not status.is_receiving
+
     def test_attenuation_on(self) -> None:
         fields = ["1553125", "FM", "1", "0", "", "", "CH1", "1", "0", "", "1"]
         status = ScannerStatus.from_glg_fields(fields)

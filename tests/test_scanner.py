@@ -2164,7 +2164,7 @@ class TestAutoConnect:
         with patch("uniden_scanner.scanner.ProtocolHandler", return_value=mock_protocol):
             scanner = Scanner.auto_connect("/dev/test")
 
-        assert scanner is not None
+        assert scanner.baudrate == 115200
         # First call: probe at 115200, second call: final connect at 115200
         assert mock_cls.call_count == 2
         assert mock_cls.call_args_list[0][0] == ("/dev/test", 115200, 0.5)
@@ -2205,7 +2205,7 @@ class TestAutoConnect:
         with patch("uniden_scanner.scanner.ProtocolHandler", side_effect=proto_side_effect):
             scanner = Scanner.auto_connect("/dev/test")
 
-        assert scanner is not None
+        assert scanner.baudrate == 9600
         assert mock_cls.call_count == 6  # 5 probes + 1 final
         assert probe_fail.close.call_count == 4
         probe_success.close.assert_called_once()
@@ -2512,7 +2512,7 @@ class TestConnectionLostCallback:
 
 
 class TestRawAccessValidation:
-    """v1.1.1 security-hardening validation for execute_raw/send_raw (scanner.py:310-342)."""
+    """v1.1.1 security-hardening validation for execute_raw/send_raw (scanner.py:478-524)."""
 
     def test_execute_raw_rejects_cr_in_command(
         self, scanner: Scanner, mock_transport: MockTransport

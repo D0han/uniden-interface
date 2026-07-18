@@ -100,7 +100,7 @@ class TestCLI:
         runner = CliRunner()
         result = runner.invoke(main, [*_T, "volume"])
         assert result.exit_code == 0
-        assert "8" in result.output
+        assert "Volume: 8" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_upload_chirp_format(self, mock_connect: MagicMock) -> None:
@@ -317,7 +317,7 @@ class TestBacklight:
 
         result = CliRunner().invoke(main, [*_T, "backlight"])
         assert result.exit_code == 0
-        assert "on" in result.output
+        assert "Backlight: on" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_backlight_set(self, mock_connect: MagicMock) -> None:
@@ -361,7 +361,7 @@ class TestContrast:
 
         result = CliRunner().invoke(main, [*_T, "contrast"])
         assert result.exit_code == 0
-        assert "7" in result.output
+        assert "Contrast: 7" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_contrast_set(self, mock_connect: MagicMock) -> None:
@@ -386,7 +386,7 @@ class TestChargeTime:
 
         result = CliRunner().invoke(main, [*_T, "charge-time"])
         assert result.exit_code == 0
-        assert "12" in result.output
+        assert "Charge time: 12 hours" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_charge_time_set(self, mock_connect: MagicMock) -> None:
@@ -411,7 +411,7 @@ class TestPriority:
 
         result = CliRunner().invoke(main, [*_T, "priority"])
         assert result.exit_code == 0
-        assert "on" in result.output
+        assert "Priority: on" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_priority_set(self, mock_connect: MagicMock) -> None:
@@ -445,7 +445,7 @@ class TestWeatherAlert:
 
         result = CliRunner().invoke(main, [*_T, "weather-alert"])
         assert result.exit_code == 0
-        assert "on" in result.output
+        assert "Weather alert: on" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_weather_alert_set_on(self, mock_connect: MagicMock) -> None:
@@ -550,7 +550,7 @@ class TestSearchSettings:
         assert result.exit_code == 0
         assert "Delay" in result.output
         assert "Code search" in result.output
-        assert "off" in result.output
+        assert "Code search: off" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_set_delay(self, mock_connect: MagicMock) -> None:
@@ -591,7 +591,7 @@ class TestSearchSettings:
         result = CliRunner().invoke(main, [*_T, "search-settings"])
         assert result.exit_code == 0
         assert "Code search" in result.output
-        assert "on" in result.output
+        assert "Code search: on" in result.output
 
 
 class TestCloseCall:
@@ -613,7 +613,7 @@ class TestCloseCall:
         result = CliRunner().invoke(main, [*_T, "close-call"])
         assert result.exit_code == 0
         assert "Mode" in result.output
-        assert "off" in result.output
+        assert "Mode: off" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_close_call_set_mode(self, mock_connect: MagicMock) -> None:

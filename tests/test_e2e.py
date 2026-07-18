@@ -1,16 +1,16 @@
 """E2E CLI tests covering flows not exercised by test_cli.py.
 
-Coverage targets (lines in cli.py that were uncovered):
-  - 56, 59     : _parse_group_mask edge cases (empty string, all-zeros via service/custom groups)
-  - 94-95      : UnidenError handler
-  - 96-98      : ValueError handler
-  - 223-228    : squelch get and set
-  - 236-246    : channel command (populated channel and empty channel)
-  - 259        : download progress callback invocation
-  - 270-271    : download to file (file-write path)
-  - 291        : upload --format json
-  - 296        : upload progress callback invocation
-  - 593, 595, 597, 601: set-channel --modulation, --ctcss-dcs, --delay, --priority
+Coverage targets (previously-uncovered cli.py branches; see cli.py for current
+line numbers, which drift as the file changes):
+  - _parse_group_mask edge cases (empty string, all-zeros via service/custom groups)
+  - UnidenError handler / ValueError handler in _handle_errors
+  - squelch get and set
+  - channel command (populated channel and empty channel)
+  - download progress callback invocation
+  - download to file (file-write path)
+  - upload --format json
+  - upload progress callback invocation
+  - set-channel --modulation, --ctcss-dcs, --delay, --priority
 """
 
 from __future__ import annotations
