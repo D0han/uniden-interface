@@ -144,6 +144,14 @@ class TestDisplayToWireCode:
         assert display_to_wire_code(display) == 128
 
 
+ALL_VALID_WIRE_CODES = sorted(set(SPECIAL_CODES) | set(CTCSS_TONES) | set(DCS_CODES))
+
+
+@pytest.mark.parametrize("code", ALL_VALID_WIRE_CODES)
+def test_ctcss_dcs_roundtrip_all(code: int) -> None:
+    assert display_to_wire_code(wire_code_to_display(code)) == code
+
+
 class TestIsValidWireCode:
     def test_special(self) -> None:
         assert is_valid_wire_code(0)
