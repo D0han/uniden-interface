@@ -512,6 +512,26 @@ class TestKeypad:
         assert result.exit_code == 0
         mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=True))
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_set_no_lock_and_beep(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=True, beep=False)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "keypad", "--no-lock", "--beep"])
+        assert result.exit_code == 0
+        mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=False, beep=True))
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_keypad_set_lock_and_no_beep(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "keypad", "--lock", "--no-beep"])
+        assert result.exit_code == 0
+        mock_scanner.set_keypad.assert_called_once_with(KeypadSettings(lock=True, beep=False))
+
 
 class TestSearchSettings:
     def test_search_settings_help(self) -> None:
@@ -628,6 +648,54 @@ class TestCloseCall:
         assert result.exit_code == 0
         called_settings = mock_scanner.set_close_call.call_args[0][0]
         assert called_settings.bands == [True, False, True, False, True]
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_set_beep_and_light(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=False,
+            alert_light=True,
+            bands=[True] * 5,
+            cc_override=False,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "close-call", "--beep", "--no-light"])
+        assert result.exit_code == 0
+        mock_scanner.set_close_call.assert_called_once_with(
+            CloseCallSettings(
+                mode=CloseCallMode.OFF,
+                alert_beep=True,
+                alert_light=False,
+                bands=[True] * 5,
+                cc_override=False,
+            )
+        )
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_set_no_beep_and_light(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings(
+            mode=CloseCallMode.OFF,
+            alert_beep=True,
+            alert_light=False,
+            bands=[True] * 5,
+            cc_override=False,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "close-call", "--no-beep", "--light"])
+        assert result.exit_code == 0
+        mock_scanner.set_close_call.assert_called_once_with(
+            CloseCallSettings(
+                mode=CloseCallMode.OFF,
+                alert_beep=False,
+                alert_light=True,
+                bands=[True] * 5,
+                cc_override=False,
+            )
+        )
 
     def test_close_call_invalid_bands(self) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "123"])
