@@ -31,6 +31,8 @@ from uniden_scanner.models import (
     SearchSettings,
     ServiceSearchGroup,
     build_frequency_index,
+    channel_from_dict,
+    channel_to_dict,
     find_channels_by_frequency,
     find_channels_in_range,
 )
@@ -75,6 +77,8 @@ __all__ = [
     "ValidationError",
     "__version__",
     "build_frequency_index",
+    "channel_from_dict",
+    "channel_to_dict",
     "find_channels_by_frequency",
     "find_channels_in_range",
 ]

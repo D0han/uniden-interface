@@ -2633,3 +2633,14 @@ class TestPackageExports:
 
         assert "Transport" in __import__("uniden_scanner").__all__
         assert isinstance(SerialTransport("/dev/ttyUSB0"), Transport)
+
+    def test_channel_dict_helpers_importable_from_package_root(self) -> None:
+        from uniden_scanner import Channel, Frequency, channel_from_dict, channel_to_dict
+
+        package_all = __import__("uniden_scanner").__all__
+        assert "channel_to_dict" in package_all
+        assert "channel_from_dict" in package_all
+
+        original = Channel(index=5, name="TEST", frequency=Frequency.from_mhz("462.5625"))
+        restored = channel_from_dict(channel_to_dict(original))
+        assert restored == original
