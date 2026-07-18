@@ -779,7 +779,7 @@ class TestProgramCommands:
     def test_get_channel_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
-        mock_transport.queue_response("SCG,1100110011")
+        mock_transport.queue_response("SCG,0011001100")
         grp = scanner_in_prg.get_channel_group()
         assert grp.groups[0] is True
         assert grp.groups[2] is False
@@ -790,7 +790,7 @@ class TestProgramCommands:
         mock_transport.queue_response("SCG,OK")
         grp = ScannerGroup(groups=[True, True, False, False, True, True, False, False, True, True])
         scanner_in_prg.set_channel_group(grp)
-        assert "SCG,1100110011" in mock_transport.get_sent()
+        assert "SCG,0011001100" in mock_transport.get_sent()
 
     def test_set_channel_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
         grp = ScannerGroup(groups=[True, False, True])
@@ -1148,7 +1148,7 @@ class TestProgramCommands:
     def test_get_service_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
-        mock_transport.queue_response("SSG,1010101010")
+        mock_transport.queue_response("SSG,0101010101")
         ssg = scanner_in_prg.get_service_search_group()
         assert ssg.groups[0] is True
         assert ssg.groups[1] is False
@@ -1161,7 +1161,7 @@ class TestProgramCommands:
             groups=[True, False, True, False, True, False, True, False, True, False]
         )
         scanner_in_prg.set_service_search_group(ssg)
-        assert "SSG,1010101010" in mock_transport.get_sent()
+        assert "SSG,0101010101" in mock_transport.get_sent()
 
     def test_set_service_search_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
         ssg = ServiceSearchGroup(groups=[True] * 11)
@@ -1171,7 +1171,7 @@ class TestProgramCommands:
     def test_get_custom_search_group(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
-        mock_transport.queue_response("CSG,1111100000")
+        mock_transport.queue_response("CSG,0000011111")
         csg = scanner_in_prg.get_custom_search_group()
         assert csg.groups[:5] == [True, True, True, True, True]
         assert csg.groups[5:] == [False, False, False, False, False]
@@ -1191,7 +1191,7 @@ class TestProgramCommands:
             groups=[True, True, True, True, True, False, False, False, False, False]
         )
         scanner_in_prg.set_custom_search_group(csg)
-        assert "CSG,1111100000" in mock_transport.get_sent()
+        assert "CSG,0000011111" in mock_transport.get_sent()
 
     def test_set_custom_search_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
         csg = CustomSearchGroup(groups=[True])

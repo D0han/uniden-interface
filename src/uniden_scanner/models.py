@@ -186,6 +186,19 @@ def _format_bitmask(bits: list[bool]) -> str:
     return "".join("1" if b else "0" for b in bits)
 
 
+# CAVEAT (unverified against hardware, 2026-07-16): SCG/SSG/CSG wire polarity
+# (0=enabled, 1=disabled) is from the BC125AT spec, not confirmed on hardware.
+# Same guess-class as Round 2 BacklightMode. Revert this isolated commit if a real
+# device shows True=enabled maps to wire "1".
+def _format_group_bitmask(bits: list[bool]) -> str:
+    # BC125AT SCG/SSG/CSG: wire 0 = enabled, 1 = disabled (inverse of CLC bands).
+    return "".join("0" if b else "1" for b in bits)
+
+
+def _parse_group_bitmask(wire: str, length: int | None = None) -> list[bool]:
+    return [not b for b in _parse_bitmask(wire, length=length)]
+
+
 @dataclass
 class ScannerGroup:
     """10-element channel group enable/disable (SCG command)."""
@@ -193,11 +206,11 @@ class ScannerGroup:
     groups: list[bool] = field(default_factory=lambda: [True] * 10)
 
     def to_wire(self) -> str:
-        return _format_bitmask(self.groups)
+        return _format_group_bitmask(self.groups)
 
     @classmethod
     def from_wire(cls, wire: str) -> ScannerGroup:
-        return cls(groups=_parse_bitmask(wire, length=10))
+        return cls(groups=_parse_group_bitmask(wire, length=10))
 
 
 @dataclass
@@ -207,11 +220,11 @@ class ServiceSearchGroup:
     groups: list[bool] = field(default_factory=lambda: [True] * 10)
 
     def to_wire(self) -> str:
-        return _format_bitmask(self.groups)
+        return _format_group_bitmask(self.groups)
 
     @classmethod
     def from_wire(cls, wire: str) -> ServiceSearchGroup:
-        return cls(groups=_parse_bitmask(wire, length=10))
+        return cls(groups=_parse_group_bitmask(wire, length=10))
 
 
 @dataclass
@@ -221,11 +234,11 @@ class CustomSearchGroup:
     groups: list[bool] = field(default_factory=lambda: [True] * 10)
 
     def to_wire(self) -> str:
-        return _format_bitmask(self.groups)
+        return _format_group_bitmask(self.groups)
 
     @classmethod
     def from_wire(cls, wire: str) -> CustomSearchGroup:
-        return cls(groups=_parse_bitmask(wire, length=10))
+        return cls(groups=_parse_group_bitmask(wire, length=10))
 
 
 @dataclass

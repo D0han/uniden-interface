@@ -313,9 +313,9 @@ class TestSnapshotRestore:
         mock.queue_response("WXS,0")  # weather alert
         mock.queue_response("SCO,2,0")  # search settings
         mock.queue_response("CLC,0,0,0,11111,0")  # close call
-        mock.queue_response("SCG,1111111111")  # channel group
-        mock.queue_response("SSG,1111111111")  # service search group
-        mock.queue_response("CSG,1111111111")  # custom search group
+        mock.queue_response("SCG,0000000000")  # channel group (all enabled)
+        mock.queue_response("SSG,0000000000")  # service search group (all enabled)
+        mock.queue_response("CSG,0000000000")  # custom search group (all enabled)
         for _ in range(10):
             mock.queue_response("CSP,1,00250000,00512000")  # custom search range
         mock.queue_response("EPG,OK")  # snapshot() exits program mode on exit

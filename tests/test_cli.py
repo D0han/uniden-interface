@@ -707,7 +707,8 @@ class TestServiceGroups:
 
         result = CliRunner().invoke(main, [*_T, "service-groups", "1111100000"])
         assert result.exit_code == 0
-        mock_scanner.set_service_search_group.assert_called_once()
+        expected = ServiceSearchGroup(groups=[True] * 5 + [False] * 5)
+        mock_scanner.set_service_search_group.assert_called_once_with(expected)
 
 
 class TestCustomGroups:
@@ -732,7 +733,10 @@ class TestCustomGroups:
 
         result = CliRunner().invoke(main, [*_T, "custom-groups", "1000000001"])
         assert result.exit_code == 0
-        mock_scanner.set_custom_search_group.assert_called_once()
+        expected = CustomSearchGroup(
+            groups=[True, False, False, False, False, False, False, False, False, True]
+        )
+        mock_scanner.set_custom_search_group.assert_called_once_with(expected)
 
 
 class TestCustomSearch:

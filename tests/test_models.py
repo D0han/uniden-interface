@@ -205,10 +205,10 @@ class TestScannerGroup:
 
     def test_to_wire(self) -> None:
         g = ScannerGroup(groups=[True, False, True, False, True, False, True, False, True, False])
-        assert g.to_wire() == "1010101010"
+        assert g.to_wire() == "0101010101"
 
     def test_from_wire(self) -> None:
-        g = ScannerGroup.from_wire("1100110011")
+        g = ScannerGroup.from_wire("0011001100")
         assert g.groups == [True, True, False, False, True, True, False, False, True, True]
 
     def test_roundtrip(self) -> None:
@@ -225,6 +225,17 @@ class TestScannerGroup:
         with pytest.raises(CommandError):
             ScannerGroup.from_wire("11001100XX")
 
+    def test_to_wire_default_all_enabled(self) -> None:
+        assert ScannerGroup().to_wire() == "0000000000"
+
+    def test_to_wire_partial_enabled(self) -> None:
+        g = ScannerGroup(groups=[True] * 5 + [False] * 5)
+        assert g.to_wire() == "0000011111"
+
+    def test_from_wire_partial_enabled(self) -> None:
+        g = ScannerGroup.from_wire("0000011111")
+        assert g.groups == [True] * 5 + [False] * 5
+
 
 class TestServiceSearchGroup:
     def test_roundtrip(self) -> None:
@@ -237,6 +248,17 @@ class TestServiceSearchGroup:
         with pytest.raises(CommandError):
             ServiceSearchGroup.from_wire("1010101010101")
 
+    def test_to_wire_default_all_enabled(self) -> None:
+        assert ServiceSearchGroup().to_wire() == "0000000000"
+
+    def test_to_wire_partial_enabled(self) -> None:
+        g = ServiceSearchGroup(groups=[True] * 5 + [False] * 5)
+        assert g.to_wire() == "0000011111"
+
+    def test_from_wire_partial_enabled(self) -> None:
+        g = ServiceSearchGroup.from_wire("0000011111")
+        assert g.groups == [True] * 5 + [False] * 5
+
 
 class TestCustomSearchGroup:
     def test_roundtrip(self) -> None:
@@ -248,6 +270,17 @@ class TestCustomSearchGroup:
     def test_from_wire_wrong_length_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
             CustomSearchGroup.from_wire("11")
+
+    def test_to_wire_default_all_enabled(self) -> None:
+        assert CustomSearchGroup().to_wire() == "0000000000"
+
+    def test_to_wire_partial_enabled(self) -> None:
+        g = CustomSearchGroup(groups=[True] * 5 + [False] * 5)
+        assert g.to_wire() == "0000011111"
+
+    def test_from_wire_partial_enabled(self) -> None:
+        g = CustomSearchGroup.from_wire("0000011111")
+        assert g.groups == [True] * 5 + [False] * 5
 
 
 class TestCloseCallSettings:
@@ -300,6 +333,13 @@ class TestCloseCallSettings:
     def test_from_wire_fields_bad_mode_raises_command_error(self) -> None:
         with pytest.raises(UnidenError):
             CloseCallSettings.from_wire_fields(["X", "0", "0", "11111"])
+
+    def test_bands_polarity_not_collaterally_flipped_by_group_bitmask_fix(self) -> None:
+        # GUARD: CLC bands must keep the original (unflipped) polarity used by
+        # the shared _format_bitmask/_parse_bitmask helpers; only SCG/SSG/CSG
+        # use the new group-specific inverting helpers.
+        settings = CloseCallSettings(bands=[True] * 5)
+        assert settings.to_wire_params()[3] == "11111"
 
 
 class TestSearchSettings:
