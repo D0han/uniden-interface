@@ -22,7 +22,6 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
-    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -216,9 +215,7 @@ def _make_status_scanner() -> MagicMock:
     mock.get_keypad.return_value = KeypadSettings(lock=False, beep=True)
     mock.get_priority.return_value = PriorityMode.ON
     mock.get_weather_alert.return_value = False
-    mock.get_search_settings.return_value = SearchSettings(
-        delay=Delay.TWO, direction=SearchDirection.FORWARD
-    )
+    mock.get_search_settings.return_value = SearchSettings(delay=Delay.TWO, code_search=False)
     mock.get_close_call.return_value = CloseCallSettings(
         mode=CloseCallMode.OFF,
         alert_beep=False,
@@ -525,42 +522,56 @@ class TestSearchSettings:
     def test_search_settings_get(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=Delay.TWO, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, code_search=False
         )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, [*_T, "search-settings"])
         assert result.exit_code == 0
         assert "Delay" in result.output
-        assert "forward" in result.output
+        assert "Code search" in result.output
+        assert "off" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_search_settings_set_delay(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=Delay.TWO, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, code_search=False
         )
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, [*_T, "search-settings", "--delay", "5"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=Delay.FIVE, direction=SearchDirection.FORWARD)
+            SearchSettings(delay=Delay.FIVE, code_search=False)
         )
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_search_settings_set_reverse(self, mock_connect: MagicMock) -> None:
+    def test_search_settings_set_code_search_on(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.get_search_settings.return_value = SearchSettings(
-            delay=Delay.TWO, direction=SearchDirection.FORWARD
+            delay=Delay.TWO, code_search=False
         )
         mock_connect.return_value = mock_scanner
 
-        result = CliRunner().invoke(main, [*_T, "search-settings", "--reverse"])
+        result = CliRunner().invoke(main, [*_T, "search-settings", "--code-search"])
         assert result.exit_code == 0
         mock_scanner.set_search_settings.assert_called_once_with(
-            SearchSettings(delay=Delay.TWO, direction=SearchDirection.REVERSE)
+            SearchSettings(delay=Delay.TWO, code_search=True)
         )
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_search_settings_get_code_search_on(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_search_settings.return_value = SearchSettings(
+            delay=Delay.TWO, code_search=True
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "search-settings"])
+        assert result.exit_code == 0
+        assert "Code search" in result.output
+        assert "on" in result.output
 
 
 class TestCloseCall:

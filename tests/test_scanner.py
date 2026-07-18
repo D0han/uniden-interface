@@ -33,7 +33,6 @@ from uniden_scanner.models import (
     PriorityMode,
     ScannerGroup,
     ScannerSnapshot,
-    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -880,20 +879,18 @@ class TestProgramCommands:
         mock_transport.queue_response("SCO,3,1")
         settings = scanner_in_prg.get_search_settings()
         assert settings.delay == Delay.THREE
-        assert settings.direction == SearchDirection.REVERSE
+        assert settings.code_search is True
 
     def test_set_search_settings(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_response("SCO,OK")
-        scanner_in_prg.set_search_settings(
-            SearchSettings(delay=Delay.TWO, direction=SearchDirection.FORWARD)
-        )
+        scanner_in_prg.set_search_settings(SearchSettings(delay=Delay.TWO, code_search=False))
         assert "SCO,2,0" in mock_transport.get_sent()
 
     def test_set_search_settings_validates_delay(self, scanner_in_prg: Scanner) -> None:
         # Bypass the Delay enum to pass a raw invalid int
-        settings = SearchSettings(delay=Delay.TWO, direction=SearchDirection.FORWARD)
+        settings = SearchSettings(delay=Delay.TWO, code_search=False)
         object.__setattr__(settings, "delay", 6)  # force invalid value
         with pytest.raises(ValidationError):
             scanner_in_prg.set_search_settings(settings)

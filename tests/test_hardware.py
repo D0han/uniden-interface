@@ -32,7 +32,6 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
-    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -198,8 +197,8 @@ def _device_state_guard(hw_scanner: Scanner) -> Generator[None, None, None]:
     assert after.search_settings.delay == snapshot.search_settings.delay, (
         "Search delay not restored"
     )
-    assert after.search_settings.direction == snapshot.search_settings.direction, (
-        "Search direction not restored"
+    assert after.search_settings.code_search == snapshot.search_settings.code_search, (
+        "Search code_search not restored"
     )
     # Verify non-empty channels match
     orig_nonempty = [ch for ch in snapshot.channels if not ch.is_empty]
@@ -288,7 +287,7 @@ class TestHardwareReadOnlyValidation:
         with hw_scanner.program_mode():
             settings = hw_scanner.get_search_settings()
         assert isinstance(settings.delay, Delay)
-        assert isinstance(settings.direction, SearchDirection)
+        assert isinstance(settings.code_search, bool)
 
     def test_global_lockout_frequencies_valid(self, hw_scanner: Scanner) -> None:
         with hw_scanner.program_mode():
@@ -572,19 +571,14 @@ class TestHardwareSearchSettings:
     def test_search_settings_roundtrip(self, hw_scanner: Scanner) -> None:
         with hw_scanner.program_mode():
             original = hw_scanner.get_search_settings()
-            new_dir = (
-                SearchDirection.FORWARD
-                if original.direction != SearchDirection.FORWARD
-                else SearchDirection.REVERSE
-            )
             new_settings = SearchSettings(
                 delay=Delay.TWO if original.delay != Delay.TWO else Delay.THREE,
-                direction=new_dir,
+                code_search=not original.code_search,
             )
             hw_scanner.set_search_settings(new_settings)
             read_back = hw_scanner.get_search_settings()
             assert read_back.delay == new_settings.delay
-            assert read_back.direction == new_settings.direction
+            assert read_back.code_search == new_settings.code_search
             hw_scanner.set_search_settings(original)
 
     def test_all_delay_values_roundtrip(self, hw_scanner: Scanner) -> None:
@@ -592,7 +586,7 @@ class TestHardwareSearchSettings:
         with hw_scanner.program_mode():
             original = hw_scanner.get_search_settings()
             for delay_val in Delay:
-                settings = SearchSettings(delay=delay_val, direction=original.direction)
+                settings = SearchSettings(delay=delay_val, code_search=original.code_search)
                 hw_scanner.set_search_settings(settings)
                 read_back = hw_scanner.get_search_settings()
                 assert read_back.delay == delay_val

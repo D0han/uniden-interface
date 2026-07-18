@@ -29,7 +29,6 @@ from uniden_scanner.models import (
     Modulation,
     PriorityMode,
     ScannerGroup,
-    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -175,8 +174,7 @@ def status(ctx: click.Context, extended: bool) -> None:
         click.echo(f"Weather alert: {'on' if s.get_weather_alert() else 'off'}")
         ss = s.get_search_settings()
         click.echo(f"Search delay:  {ss.delay.value}")
-        dir_label = "reverse" if ss.direction == SearchDirection.REVERSE else "forward"
-        click.echo(f"Search dir:    {dir_label}")
+        click.echo(f"Code search:   {'on' if ss.code_search else 'off'}")
 
         # Close Call
         click.echo()
@@ -426,24 +424,37 @@ def keypad(ctx: click.Context, lock: bool | None, beep: bool | None) -> None:
     default=None,
     help="Search delay in seconds",
 )
-@click.option("--forward", "direction", flag_value=0, default=None, help="Search forward")
-@click.option("--reverse", "direction", flag_value=1, default=None, help="Search reverse")
+@click.option(
+    "--code-search",
+    "code_search",
+    flag_value=True,
+    default=None,
+    help="Enable CTCSS/DCS tone search",
+)
+@click.option(
+    "--no-code-search",
+    "code_search",
+    flag_value=False,
+    default=None,
+    help="Disable CTCSS/DCS tone search",
+)
 @click.pass_context
-def search_settings(ctx: click.Context, delay: str | None, direction: int | None) -> None:
-    """Get or set search settings (delay, direction)."""
+def search_settings(ctx: click.Context, delay: str | None, code_search: bool | None) -> None:
+    """Get or set search settings (delay, code search)."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
-        if delay is None and direction is None:
+        if delay is None and code_search is None:
             current = s.get_search_settings()
             click.echo(f"Delay: {current.delay.value}")
-            dir_label = "reverse" if current.direction == SearchDirection.REVERSE else "forward"
-            click.echo(f"Direction: {dir_label}")
+            click.echo(f"Code search: {'on' if current.code_search else 'off'}")
         else:
             current = s.get_search_settings()
             new_delay = Delay(int(delay)) if delay is not None else current.delay
-            new_dir = SearchDirection(direction) if direction is not None else current.direction
-            s.set_search_settings(SearchSettings(delay=new_delay, direction=new_dir))
-            dir_str = "reverse" if new_dir == SearchDirection.REVERSE else "forward"
-            click.echo(f"Search settings updated: delay={new_delay.value}, direction={dir_str}")
+            new_code_search = code_search if code_search is not None else current.code_search
+            s.set_search_settings(SearchSettings(delay=new_delay, code_search=new_code_search))
+            code_search_str = "on" if new_code_search else "off"
+            click.echo(
+                f"Search settings updated: delay={new_delay.value}, code_search={code_search_str}"
+            )
 
 
 _CLOSE_CALL_MODE_NAMES: dict[str, CloseCallMode] = {

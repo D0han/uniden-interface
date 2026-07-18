@@ -707,7 +707,7 @@ class Scanner:
         return SearchSettings.from_wire_fields(fields)
 
     def set_search_settings(self, settings: SearchSettings) -> None:
-        """SCO,delay,direction — Set search settings."""
+        """SCO,delay,code_search — Set search settings."""
         validate_delay(settings.delay)
         self._program_execute("SCO", settings.to_wire_params())
 

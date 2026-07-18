@@ -19,7 +19,6 @@ from uniden_scanner.models import (
     ScannerGroup,
     ScannerSnapshot,
     ScannerStatus,
-    SearchDirection,
     SearchSettings,
     ServiceSearchGroup,
     build_frequency_index,
@@ -344,15 +343,28 @@ class TestCloseCallSettings:
 
 class TestSearchSettings:
     def test_roundtrip(self) -> None:
-        original = SearchSettings(delay=Delay.THREE, direction=SearchDirection.REVERSE)
+        original = SearchSettings(delay=Delay.THREE, code_search=True)
         fields = original.to_wire_params()
         restored = SearchSettings.from_wire_fields(fields)
         assert restored.delay == original.delay
-        assert restored.direction == original.direction
+        assert restored.code_search == original.code_search
+
+    def test_to_wire_params_code_search_on(self) -> None:
+        assert SearchSettings(delay=Delay.TWO, code_search=True).to_wire_params() == ["2", "1"]
+
+    def test_from_wire_fields_code_search_on(self) -> None:
+        assert SearchSettings.from_wire_fields(["2", "1"]).code_search is True
+
+    def test_from_wire_fields_code_search_off(self) -> None:
+        assert SearchSettings.from_wire_fields(["2", "0"]).code_search is False
 
     def test_from_wire_fields_too_short_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
             SearchSettings.from_wire_fields(["1"])
+
+    def test_from_wire_fields_non_numeric_delay_raises_command_error(self) -> None:
+        with pytest.raises(CommandError):
+            SearchSettings.from_wire_fields(["X", "1"])
 
 
 class TestCustomSearchRange:

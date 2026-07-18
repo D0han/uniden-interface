@@ -285,13 +285,13 @@ uniden-scanner keypad --lock --no-beep
 
 ```bash
 uniden-scanner search-settings
-uniden-scanner search-settings --delay 2 --forward
+uniden-scanner search-settings --delay 2 --code-search
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--delay` | `-10`, `-5`, `0`, `1`, `2`, `3`, `4`, or `5` seconds |
-| `--forward / --reverse` | Search direction |
+| `--code-search / --no-code-search` | Enable or disable CTCSS/DCS tone search |
 
 ### `close-call [OPTIONS]` — Get or set Close Call settings
 

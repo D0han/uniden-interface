@@ -67,11 +67,6 @@ class Delay(enum.IntEnum):
     FIVE = 5
 
 
-class SearchDirection(enum.IntEnum):
-    FORWARD = 0
-    REVERSE = 1
-
-
 class CloseCallMode(enum.IntEnum):
     OFF = 0
     PRIORITY = 1
@@ -276,21 +271,29 @@ class CloseCallSettings:
             raise CommandError(f"Malformed CLC response: {fields!r}") from exc
 
 
+# CAVEAT (unverified against hardware, 2026-07-16): the BC125AT SCO second field is
+# modeled here as CTCSS/DCS tone search (CODE_SRCH), per spec — the PC protocol has
+# no persisted search-direction setting. Lower confidence than the KBP/group-polarity
+# fixes. Wire bytes are unchanged (0/1); only the semantic label changed. Revert this
+# isolated commit if hardware disagrees.
 @dataclass
 class SearchSettings:
-    """Search/Close Call settings (SCO command)."""
+    """Search/Close Call settings (SCO command): SCO,[DLY],[CODE_SRCH]."""
 
     delay: Delay = Delay.TWO
-    direction: SearchDirection = SearchDirection.FORWARD
+    code_search: bool = False  # CTCSS/DCS tone search on/off
 
     def to_wire_params(self) -> list[str]:
-        return [str(self.delay.value), str(self.direction.value)]
+        return [str(self.delay.value), "1" if self.code_search else "0"]
 
     @classmethod
     def from_wire_fields(cls, fields: list[str]) -> SearchSettings:
         if len(fields) < 2:
             raise CommandError(f"Malformed SCO response: {fields!r}")
-        return cls(delay=Delay(int(fields[0])), direction=SearchDirection(int(fields[1])))
+        try:
+            return cls(delay=Delay(int(fields[0])), code_search=fields[1] == "1")
+        except (ValueError, IndexError) as exc:
+            raise CommandError(f"Malformed SCO response: {fields!r}") from exc
 
 
 @dataclass
