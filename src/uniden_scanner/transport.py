@@ -89,11 +89,6 @@ class SerialTransport:
     def is_open(self) -> bool:
         return self._serial is not None
 
-    def reconnect(self) -> None:
-        """Close and reopen the serial port with the same parameters."""
-        self.close()
-        self.open()
-
     @property
     def baudrate(self) -> int:
         return self._baudrate
