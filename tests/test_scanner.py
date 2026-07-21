@@ -37,8 +37,9 @@ from uniden_scanner.models import (
     ServiceSearchGroup,
 )
 from uniden_scanner.protocol import MAX_FRAME_BYTES
-from uniden_scanner.scanner import _MAX_IMPORT_TEXT_LEN, PROBE_BAUDRATES, Scanner
+from uniden_scanner.scanner import PROBE_BAUDRATES, Scanner
 from uniden_scanner.transport import MockTransport
+from uniden_scanner.validators import MAX_IMPORT_TEXT_LEN
 
 from .conftest import FakeSerial
 
@@ -2126,7 +2127,7 @@ class TestImportExport:
     def test_import_channels_csv_rejects_oversized_text(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
-        oversized = "x" * (_MAX_IMPORT_TEXT_LEN + 1)
+        oversized = "x" * (MAX_IMPORT_TEXT_LEN + 1)
         with pytest.raises(ValidationError, match="exceeds"):
             scanner.import_channels_csv(oversized)
         assert mock_transport.get_sent() == []
@@ -2134,9 +2135,17 @@ class TestImportExport:
     def test_import_channels_json_rejects_oversized_text(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
-        oversized = "x" * (_MAX_IMPORT_TEXT_LEN + 1)
+        oversized = "x" * (MAX_IMPORT_TEXT_LEN + 1)
         with pytest.raises(ValidationError, match="exceeds"):
             scanner.import_channels_json(oversized)
+        assert mock_transport.get_sent() == []
+
+    def test_import_channels_chirp_csv_rejects_oversized_text(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        oversized = "x" * (MAX_IMPORT_TEXT_LEN + 1)
+        with pytest.raises(ValidationError, match="exceeds"):
+            scanner.import_channels_chirp_csv(oversized)
         assert mock_transport.get_sent() == []
 
     def test_csv_import_truncates_at_500_channel_cap(

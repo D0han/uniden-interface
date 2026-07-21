@@ -15,6 +15,7 @@ from uniden_scanner.validators import (
     FREQ_MAX_RAW,
     FREQ_MIN_RAW,
     MAX_CHANNELS,
+    MAX_IMPORT_TEXT_LEN,
     validate_channel_name,
 )
 
@@ -25,6 +26,8 @@ _log = logging.getLogger(__name__)
 
 def import_chirp_csv(csv_text: str) -> list[Channel]:
     """Import channels from a CHIRP CSV export."""
+    if len(csv_text) > MAX_IMPORT_TEXT_LEN:
+        raise ValidationError(f"CHIRP import rejected: input exceeds {MAX_IMPORT_TEXT_LEN} bytes")
     reader = csv.DictReader(io.StringIO(csv_text))
     channels: list[Channel] = []
     skipped = 0
