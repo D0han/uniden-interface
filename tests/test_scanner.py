@@ -36,6 +36,7 @@ from uniden_scanner.models import (
     SearchSettings,
     ServiceSearchGroup,
 )
+from uniden_scanner.protocol import MAX_FRAME_BYTES
 from uniden_scanner.scanner import PROBE_BAUDRATES, Scanner
 from uniden_scanner.transport import MockTransport
 
@@ -2616,6 +2617,28 @@ class TestRawAccessValidation:
 
         assert mock_transport.reset_input_buffer_calls == 1
         assert resp == "VOL,05"
+
+    def test_send_raw_passes_max_bytes_to_transport(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("MDL,BC125AT")
+        with patch.object(mock_transport, "read_until", wraps=mock_transport.read_until) as spy:
+            scanner.send_raw("MDL\r")
+        spy.assert_called_once_with(b"\r", MAX_FRAME_BYTES)
+
+    def test_send_raw_oversized_unterminated_response_times_out_and_marks_drain(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"x" * (MAX_FRAME_BYTES + 1))
+        with pytest.raises(TransportTimeoutError, match="Incomplete send_raw"):
+            scanner.send_raw("MDL\r")
+
+        # The oversized partial reply is drained ahead of the next real response.
+        mock_transport.queue_response("MDL,STALE")
+        mock_transport.queue_response("VOL,05")
+        resp = scanner.send_raw("VOL\r")
+        assert resp == "VOL,05"
+        assert mock_transport.reset_input_buffer_calls == 1
 
 
 class TestPackageExports:

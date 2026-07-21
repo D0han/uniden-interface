@@ -42,7 +42,7 @@ from uniden_scanner.models import (
     channel_from_dict,
     channel_to_dict,
 )
-from uniden_scanner.protocol import ProtocolHandler
+from uniden_scanner.protocol import MAX_FRAME_BYTES, ProtocolHandler
 from uniden_scanner.transport import SerialTransport, Transport
 from uniden_scanner.validators import (
     FREQ_MAX_RAW,
@@ -509,7 +509,7 @@ class Scanner:
         def _op() -> str:
             self._protocol.drain_if_needed()  # layer 2: under lock, reads/clears _needs_drain
             self._transport.write(encoded)
-            raw = self._transport.read_until(b"\r")
+            raw = self._transport.read_until(b"\r", MAX_FRAME_BYTES)
             if not raw.endswith(b"\r"):  # layer 1: partial/dead-peer read
                 self._protocol.mark_drain()  # layer 2: under lock, sets _needs_drain
                 raise TransportTimeoutError(f"Incomplete send_raw response: {raw!r}")
