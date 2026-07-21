@@ -236,6 +236,40 @@ class TestPingReconnect:
         assert not scanner._in_program_mode
         assert mock_transport.is_open
 
+    def test_reconnect_when_not_in_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        # Idle reconnect: not in program mode, transport already open.
+        assert not scanner._in_program_mode
+        assert mock_transport.is_open
+        scanner.reconnect()
+        assert not scanner._in_program_mode
+        assert mock_transport.is_open
+        assert scanner._pm_depth == 0
+
+    def test_reconnect_when_transport_already_closed(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        # The common real-world case: recover after a dropped connection.
+        mock_transport.close()
+        assert not mock_transport.is_open
+        scanner.reconnect()
+        assert mock_transport.is_open
+        assert not scanner._in_program_mode
+
+    def test_reconnect_preserves_program_mode_depth(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("PRG,OK")
+        with scanner.program_mode():
+            assert scanner._pm_depth == 1
+            scanner.reconnect()
+            # Depth intentionally preserved (not zeroed like close()), so the
+            # counter still balances on the eventual context exit.
+            assert scanner._pm_depth == 1
+            assert not scanner._in_program_mode
+        assert scanner._pm_depth == 0
+
     def test_on_connection_lost_callback(self, mock_transport: MockTransport) -> None:
         mock_transport.open()
         scanner = Scanner(mock_transport)

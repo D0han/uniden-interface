@@ -83,6 +83,14 @@ class TestMockTransport:
         t.queue_raw(b"X" * 8192)
         assert t.read_until(b"\r") == b"X" * 8192
 
+    def test_reset_input_buffer_on_empty_queue_is_noop(self) -> None:
+        t = MockTransport()
+        t.open()
+        t.reset_input_buffer()  # empty queue: no exception, nothing to discard
+        assert t.reset_input_buffer_calls == 1
+        with pytest.raises(TransportError, match="No queued"):
+            t.read_until(b"\r")
+
 
 class TestMockTransportInjectionHooks:
     def test_queue_error_raised_on_read(self) -> None:

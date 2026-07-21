@@ -467,6 +467,16 @@ class Scanner:
         """Close and reopen the transport, resetting program mode state.
 
         Useful after a connection drop in long-running monitoring sessions.
+
+        Clears the tracked ``_in_program_mode`` flag but deliberately leaves
+        the ``program_mode()`` depth counter untouched -- unlike :meth:`close`,
+        which is terminal and zeroes it. The counter still equals the number
+        of open ``program_mode()`` contexts, so if one is open across the
+        reconnect, a later program-mode command inside it lazily re-sends PRG
+        and the eventual outermost exit still sends EPG. The one gap: if such a
+        block issues no further program-mode command before exiting, no EPG is
+        sent for that session and the device could be left in remote mode with
+        a frozen display (mirroring the caveat on :attr:`in_program_mode`).
         """
         with self._locked():
             if self._in_program_mode:
