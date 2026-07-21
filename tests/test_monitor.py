@@ -1317,6 +1317,36 @@ class _StopEventInterposer:
         self._event.clear()
 
 
+class _PostSetInterposer:
+    """Like _StopEventInterposer but delegates ``set()`` FIRST, then runs the hook.
+
+    This models _run's self-mark completing before the race window opens: the
+    real event is already set when the hook fires, so a racing start() checking
+    ``is_set()`` sees it set — the exact condition that reproduces the C1 bug
+    when the self-mark happened outside the lock.
+    """
+
+    def __init__(self, event: threading.Event, on_first_set: Callable[[], None]) -> None:
+        self._event = event
+        self._on_first_set = on_first_set
+        self._fired = False
+
+    def set(self) -> None:
+        self._event.set()
+        if not self._fired:
+            self._fired = True
+            self._on_first_set()
+
+    def is_set(self) -> bool:
+        return self._event.is_set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._event.wait(timeout)
+
+    def clear(self) -> None:
+        self._event.clear()
+
+
 class TestStopStartRace:
     def test_racing_start_blocks_until_stop_finishes_its_critical_section(
         self,
@@ -1407,6 +1437,62 @@ class TestStopStartRace:
         assert not t1.is_alive()
         assert not t2.is_alive()
         assert not any("did not stop" in rec.message for rec in caplog.records)
+
+    def test_run_natural_death_finalize_is_atomic_with_racing_start(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """When _run dies naturally mid-transmission, its self-mark and finalize
+        must be atomic against a racing start(): the start() must not be able to
+        null _current_tx between the two, which would silently drop the active
+        transmission's on_transmission_end callback."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_response(
+            _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        )
+        mock_transport.queue_error(TransportError("connection lost"))
+        for _ in range(50):
+            mock_transport.queue_response(_make_glg_response())
+
+        ended: list[TransmissionEvent] = []
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_end = lambda evt: ended.append(evt)
+
+        racer_started = threading.Event()
+        racer_done = threading.Event()
+
+        def racer() -> None:
+            racer_started.set()
+            monitor.start()
+            racer_done.set()
+
+        def on_internal_set() -> None:
+            threading.Thread(target=racer, name="racer", daemon=True).start()
+            assert racer_started.wait(timeout=1.0)
+            # Bounded grace, NOT a join — post-fix racer.start() blocks on the
+            # lock _run holds here, so joining would deadlock. Pre-fix the lock
+            # is free, so the racer completes and racer_done sets within 0.5s.
+            racer_done.wait(timeout=0.5)
+
+        original_run = monitor._run
+        wrapped = {"done": False}
+
+        def run_with_interposer(stop_event: threading.Event) -> None:
+            if not wrapped["done"]:
+                wrapped["done"] = True
+                stop_event = _PostSetInterposer(stop_event, on_internal_set)  # type: ignore[assignment]
+            original_run(stop_event)
+
+        monkeypatch.setattr(monitor, "_run", run_with_interposer)
+
+        monitor.start()
+        assert wait_until(lambda: monitor.is_running, timeout=2.0)
+        assert wait_until(lambda: len(ended) == 1, timeout=2.0)
+        assert ended[0].frequency.raw == 1553125
+        monitor.stop()
 
 
 # ---------------------------------------------------------------------------

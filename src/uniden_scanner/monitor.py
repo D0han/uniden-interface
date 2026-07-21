@@ -241,13 +241,15 @@ class ScannerMonitor:
             stop_event.wait(self._config.poll_interval)
 
         # Loop exited: self-mark this generation as terminating so a concurrent
-        # start() can replace it without waiting on the join.
-        stop_event.set()
-
-        # If we exit while a transmission is active, finalize it
+        # start() can replace it without waiting on the join. The set() must
+        # happen inside self._lock, atomically with the finalize check below, so
+        # a racing start() cannot win the lock, see the event set, take the
+        # replace branch and null _current_tx before we finalize the active
+        # transmission — that would silently drop its on_transmission_end.
         end_tx: TransmissionEvent | None = None
         end_cb: Callable[[TransmissionEvent], None] | None = None
         with self._lock:
+            stop_event.set()
             if self._current_tx is not None:
                 end_tx, end_cb = self._finalize_transmission()
         if end_cb is not None and end_tx is not None:
