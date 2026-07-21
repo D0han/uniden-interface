@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import pathlib
-import warnings
 
 import pytest
 
@@ -24,7 +23,6 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 """
 
 
-@pytest.mark.filterwarnings("ignore:.*out of BC125AT range")
 class TestChirpImport:
     def test_basic_import(self):
         channels = import_chirp_csv(SAMPLE_CSV)
@@ -71,9 +69,13 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         assert channels[2].lockout is True  # Weather: Skip="S"
         assert channels[0].lockout is False  # Simplex: no skip
 
-    def test_out_of_range_skipped(self):
-        with pytest.warns(UserWarning, match="out of BC125AT range"):
+    def test_out_of_range_skipped(self, caplog):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(SAMPLE_CSV)
+        assert any(
+            "out of BC125AT range" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         # OutRange (10 MHz) should be excluded
         assert all(ch.name != "OutRange" for ch in channels)
 
@@ -82,108 +84,143 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         channels = import_chirp_csv(SAMPLE_CSV)
         assert channels[0].ctcss_dcs == 0
 
-    def test_unsupported_ctcss_warns(self):
+    def test_unsupported_ctcss_warns(self, caplog):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTone,146.520000,,0.000000,Tone,60.0,60.0,023,NN,FM,5.00,,,,,,
 """
         # "Tone" is transmit-only encode; the rToneFreq value is ignored and
         # no RX squelch filter is programmed regardless of its value.
-        with pytest.warns(UserWarning, match="transmit-only"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "transmit-only" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_unsupported_tsql_ctcss_warns(self):
+    def test_unsupported_tsql_ctcss_warns(self, caplog):
         """TSQL uses cToneFreq — a distinct branch from the rToneFreq 'Tone' path above."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTSQL,146.520000,,0.000000,TSQL,88.5,60.0,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="unsupported CTCSS tone"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "unsupported CTCSS tone" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_unsupported_dcs_warns(self):
+    def test_unsupported_dcs_warns(self, caplog):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadDCS,146.520000,,0.000000,DTCS,88.5,88.5,999,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="unsupported DCS code"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "unsupported DCS code" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_malformed_tone_ctcss_warns(self):
+    def test_malformed_tone_ctcss_warns(self, caplog):
         """The 'Tone' path never parses rToneFreq, so any value (even garbage) is ignored."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTone,146.520000,,0.000000,Tone,xyz,88.5,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="transmit-only"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "transmit-only" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_malformed_tsql_ctcss_warns(self):
+    def test_malformed_tsql_ctcss_warns(self, caplog):
         """A non-numeric cToneFreq cell is malformed, distinct from out-of-table."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTSQL,146.520000,,0.000000,TSQL,88.5,abc,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="malformed CTCSS tone value"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "malformed CTCSS tone value" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_malformed_dcs_warns(self):
+    def test_malformed_dcs_warns(self, caplog):
         """A non-numeric DtcsCode cell is malformed, distinct from out-of-table."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadDCS,146.520000,,0.000000,DTCS,88.5,88.5,notanumber,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="malformed DCS code value"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "malformed DCS code value" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_tone_mode_is_receive_only_no_rx_filter(self):
+    def test_tone_mode_is_receive_only_no_rx_filter(self, caplog):
         """Regression proof: a valid CTCSS freq under 'Tone' must NOT program ctcss_dcs."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,TxTone,146.520000,,0.000000,Tone,88.5,88.5,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="transmit-only"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "transmit-only" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_cross_mode_warns(self):
+    def test_cross_mode_warns(self, caplog):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,CrossCh,146.520000,,0.000000,Cross,88.5,88.5,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="unsupported tone mode"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "unsupported tone mode" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_unknown_tone_mode_warns(self):
+    def test_unknown_tone_mode_warns(self, caplog):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BogusCh,146.520000,,0.000000,Bogus,88.5,88.5,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="unsupported tone mode"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
+        assert any(
+            "unsupported tone mode" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
         assert channels[0].ctcss_dcs == 0
 
-    def test_blank_tone_mode_does_not_warn(self):
+    def test_blank_tone_mode_does_not_warn(self, caplog):
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,NoTone,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,
 """
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
-        tone_warnings = [
-            w
-            for w in caught
-            if "transmit-only" in str(w.message) or "unsupported tone mode" in str(w.message)
+        tone_logs = [
+            r
+            for r in caplog.records
+            if "transmit-only" in r.getMessage() or "unsupported tone mode" in r.getMessage()
         ]
-        assert tone_warnings == []
+        assert tone_logs == []
         assert channels[0].ctcss_dcs == 0
 
     def test_default_delay_and_priority(self):
@@ -215,7 +252,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             import_chirp_csv(csv)
         assert str(excinfo.value).count("CHIRP row 1") == 1
 
-    def test_channel_cap(self):
+    def test_channel_cap(self, caplog):
         header = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
@@ -223,11 +260,12 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         rows = "".join(
             f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n" for i in range(600)
         )
-        with pytest.warns(UserWarning, match="truncated"):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(header + rows)
+        assert any("truncated" in r.getMessage() for r in caplog.records)
         assert len(channels) == Scanner._MAX_CHANNELS
 
-    def test_channel_cap_warns_exactly_once(self):
+    def test_channel_cap_warns_exactly_once(self, caplog):
         header = (
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
             "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
@@ -235,11 +273,10 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         rows = "".join(
             f"{i},Ch{i},146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n" for i in range(600)
         )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(header + rows)
-        truncation_warnings = [w for w in caught if "truncated" in str(w.message)]
-        assert len(truncation_warnings) == 1
+        truncation_logs = [r for r in caplog.records if "truncated" in r.getMessage()]
+        assert len(truncation_logs) == 1
         assert len(channels) == Scanner._MAX_CHANNELS
 
     def test_tsql_uses_ctone_freq(self):
@@ -282,10 +319,7 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             "0,Out1,10.000000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
             "1,Out2,10.000000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n"
         )
-        with (
-            caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"),
-            pytest.warns(UserWarning, match="out of BC125AT range"),
-        ):
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
             channels = import_chirp_csv(csv)
         assert channels == []
         assert any("2 skipped" in r.message for r in caplog.records)
