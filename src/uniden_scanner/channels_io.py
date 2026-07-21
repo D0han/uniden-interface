@@ -40,9 +40,10 @@ _CSV_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
 
 def _csv_safe_name(name: str) -> str:
     # OWASP CSV-injection guard: prefix a formula-triggering leading char
-    # with an apostrophe so spreadsheets treat the cell as text. Reversed
-    # on import.
-    if name and name[0] in _CSV_FORMULA_TRIGGERS:
+    # with an apostrophe so spreadsheets treat the cell as text. A literal
+    # leading apostrophe is also escaped (doubled) so the transform is
+    # reversible. Reversed on import.
+    if name and (name[0] in _CSV_FORMULA_TRIGGERS or name[0] == "'"):
         return "'" + name
     return name
 
@@ -98,8 +99,15 @@ def _parse_csv_frequency(row: dict[str, str]) -> Frequency:
 
     raw_int = int(raw)
 
-    # If the value exceeds the max raw range, it's likely Hz — convert
+    # If the value exceeds the max raw range, it's likely Hz — convert.
+    # A true Hz value is always a multiple of 100 (the device's 100 Hz
+    # step); anything else is a malformed/typo'd value we must not silently
+    # truncate.
     if raw_int > FREQ_MAX_RAW:
+        if raw_int % 100 != 0:
+            raise ValidationError(
+                f"frequency_raw {raw_int} looks like Hz but is not a multiple of 100"
+            )
         raw_int = raw_int // 100
 
     return Frequency(raw=raw_int)
@@ -124,7 +132,9 @@ def import_channels_csv(csv_text: str) -> list[Channel]:
             _log.warning("CSV import: truncated to %d channels (max)", MAX_CHANNELS)
             break
         _raw_name = row.get("name") or ""
-        if _raw_name[:1] == "'" and _raw_name[1:2] in _CSV_FORMULA_TRIGGERS:
+        if _raw_name[:1] == "'" and (
+            _raw_name[1:2] in _CSV_FORMULA_TRIGGERS or _raw_name[1:2] == "'"
+        ):
             _raw_name = _raw_name[1:]
         try:
             ch = Channel(

@@ -1875,6 +1875,36 @@ class TestImportExport:
         restored = scanner.import_channels_csv(csv_text)
         assert restored[0].name == "-5m repeater"
 
+    def test_csv_roundtrip_literal_apostrophe_then_trigger(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="'=SUM")]
+        csv_text = scanner.export_channels_csv(channels)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert rows[1][1] == "''=SUM"
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "'=SUM"
+
+    def test_csv_roundtrip_literal_apostrophe_then_ordinary(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="'hello")]
+        csv_text = scanner.export_channels_csv(channels)
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert rows[1][1] == "''hello"
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "'hello"
+
+    def test_csv_roundtrip_double_apostrophe_name(self, scanner: Scanner) -> None:
+        channels = [Channel(index=1, name="''")]
+        csv_text = scanner.export_channels_csv(channels)
+        restored = scanner.import_channels_csv(csv_text)
+        assert restored[0].name == "''"
+
+    def test_csv_import_preserves_foreign_leading_apostrophe(self, scanner: Scanner) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,'Note,155.3125,1553125,FM,0,2,False,False\n"
+        )
+        channels = scanner.import_channels_csv(csv_text)
+        assert channels[0].name == "'Note"
+
     def test_csv_import_empty_optional_fields(self, scanner: Scanner) -> None:
         csv_text = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
@@ -1909,6 +1939,14 @@ class TestImportExport:
         )
         channels = scanner.import_channels_csv(csv_text)
         assert channels[0].frequency.raw == 4675625
+
+    def test_csv_import_rejects_non_multiple_of_100_hz_frequency(self, scanner: Scanner) -> None:
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,FRS1,,155312550,FM,0,2,False,False\n"
+        )
+        with pytest.raises(ValidationError, match="CSV row 1"):
+            scanner.import_channels_csv(csv_text)
 
     def test_csv_import_raw_range_frequency_no_conversion(self, scanner: Scanner) -> None:
         """frequency_raw already in raw range (<= FREQ_MAX_RAW) is used as-is,
