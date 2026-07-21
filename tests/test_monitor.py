@@ -1012,6 +1012,39 @@ class TestScannerMonitor:
         # All three samples were 400, so the running mean must equal 400 exactly.
         assert ended[0].mean_signal_strength == 400
 
+    def test_pwr_unsupported_proceeds_with_none_rssi(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """PWR unsupported (older hardware): get_signal_strength() returns None
+        while include_signal_strength=True — the poll loop must proceed cleanly
+        with rssi=None and still produce the transmission event."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        ended: list[TransmissionEvent] = []
+
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(3):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+            mock_transport.queue_response("ERR")  # PWR unsupported -> None
+        for _ in range(5):
+            mock_transport.queue_response(_make_glg_response())  # scanning again
+
+        config = MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        monitor = ScannerMonitor(scanner, config)
+        monitor.on_transmission_end = lambda e: ended.append(e)
+        monitor.start()
+        try:
+            assert wait_until(lambda: len(ended) >= 1, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        assert ended
+        assert ended[0].frequency.raw == 1553125
+        assert ended[0].peak_signal_strength is None
+        assert ended[0].mean_signal_strength is None
+
     def test_monitor_rssi_memory_bounded_during_long_transmission(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:

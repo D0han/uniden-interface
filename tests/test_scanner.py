@@ -874,6 +874,17 @@ class TestProgramCommands:
         with pytest.raises(ValidationError):
             scanner_in_prg.set_channel(ch)
 
+    def test_set_empty_channel_succeeds(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """Clearing a slot: an empty channel skips frequency validation and
+        still writes to the wire successfully."""
+        mock_transport.queue_response("CIN,OK")
+        ch = Channel(index=1)
+        assert ch.is_empty
+        scanner_in_prg.set_channel(ch)
+        assert "CIN,1,,00000000,AUTO,0,2,0,0" in mock_transport.get_sent()
+
     def test_get_search_settings(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
@@ -1898,6 +1909,16 @@ class TestImportExport:
         channels = scanner.import_channels_csv(csv_text)
         assert channels[0].frequency.raw == 4675625
 
+    def test_csv_import_raw_range_frequency_no_conversion(self, scanner: Scanner) -> None:
+        """frequency_raw already in raw range (<= FREQ_MAX_RAW) is used as-is,
+        without the Hz->raw division (the no-conversion fallback branch)."""
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,FRS1,,1553125,FM,0,2,False,False\n"
+        )
+        channels = scanner.import_channels_csv(csv_text)
+        assert channels[0].frequency.raw == 1553125
+
     def test_csv_import_mhz_preferred_over_raw(self, scanner: Scanner) -> None:
         csv_text = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
@@ -2080,6 +2101,18 @@ class TestImportExport:
         payload = "[" * 100_000 + "]" * 100_000
         with pytest.raises(ValidationError, match="too deeply nested"):
             scanner.import_channels_json(payload)
+        assert mock_transport.get_sent() == []
+
+    def test_json_import_empty_channel_succeeds(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """An empty (cleared) channel imports without tripping frequency
+        validation (the is_empty skip branch)."""
+        json_text = json.dumps([{"index": 5, "name": "", "frequency_raw": 0, "ctcss_dcs": 0}])
+        channels = scanner.import_channels_json(json_text)
+        assert len(channels) == 1
+        assert channels[0].index == 5
+        assert channels[0].is_empty
         assert mock_transport.get_sent() == []
 
     @pytest.mark.parametrize("json_text", ["42", "null"])
