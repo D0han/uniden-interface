@@ -11,6 +11,7 @@ Device state is fully captured before tests and restored after.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import subprocess
@@ -60,13 +61,41 @@ def _ensure_vmodem(timeout: float = 5.0) -> bool:
         if os.path.exists(VMODEM_PATH):
             return True
         time.sleep(0.2)
-    _socat_proc.terminate()
-    _socat_proc = None
+    _cleanup_vmodem()
     return False
 
 
+def _cleanup_vmodem() -> None:
+    """Terminate any socat we spawned and drop the vmodem0 symlink we created.
+
+    No-op when we never spawned socat (SCANNER_URL path, or a pre-existing
+    vmodem0) so we never disturb a symlink the user owns.
+    """
+    global _socat_proc
+    if _socat_proc is None:
+        return
+    _socat_proc.terminate()
+    try:
+        _socat_proc.wait(timeout=5.0)
+    except subprocess.TimeoutExpired:
+        _socat_proc.kill()
+        _socat_proc.wait()
+    _socat_proc = None
+    if os.path.islink(VMODEM_PATH):
+        with contextlib.suppress(OSError):
+            os.unlink(VMODEM_PATH)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _vmodem_cleanup() -> Generator[None, None, None]:
+    """Unconditionally tear down socat + vmodem0 at session end, even when
+    hw_scanner skips before yielding (the H1 leak path)."""
+    yield
+    _cleanup_vmodem()
+
+
 @pytest.fixture(scope="session")
-def hw_scanner() -> Generator[Scanner, None, None]:
+def hw_scanner(_vmodem_cleanup: None) -> Generator[Scanner, None, None]:
     # If SCANNER_URL is set, use it directly (e.g. socket://host:port)
     if SCANNER_URL:
         port = SCANNER_URL
