@@ -143,7 +143,14 @@ class ScannerMonitor:
             return True
 
     def stop(self) -> None:
-        """Stop the polling thread and wait for it to finish."""
+        """Stop the polling thread and wait for it to finish.
+
+        The join is bounded at 5s. A long-running holder of the scanner lock
+        (notably :meth:`Scanner.get_global_lockout_frequencies`, which holds the
+        lock across a full GLF drain — seconds for a large list) can delay the
+        poll thread past that budget; if so, the thread is left referenced and a
+        subsequent :meth:`start` cleanly replaces it.
+        """
         with self._lock:
             self._stop_event.set()
             thread = self._thread
