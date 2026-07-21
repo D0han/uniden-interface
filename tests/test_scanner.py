@@ -2174,7 +2174,7 @@ class TestImportExport:
             "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,"
             "cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,"
             "Comment,URCALL,RPT1CALL,RPT2CALL\n"
-            "0,TestCh,155.312500,,0.000000,Tone,103.5,103.5,023,NN,"
+            "0,TestCh,155.312500,,0.000000,TSQL,103.5,103.5,023,NN,"
             "FM,5.00,,,,,,\n"
         )
         channels = scanner.import_channels_chirp_csv(chirp_csv)

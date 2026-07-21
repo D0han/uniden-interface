@@ -87,7 +87,9 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTone,146.520000,,0.000000,Tone,60.0,60.0,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="unsupported CTCSS tone"):
+        # "Tone" is transmit-only encode; the rToneFreq value is ignored and
+        # no RX squelch filter is programmed regardless of its value.
+        with pytest.warns(UserWarning, match="transmit-only"):
             channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
 
@@ -111,12 +113,12 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         assert channels[0].ctcss_dcs == 0
 
     def test_malformed_tone_ctcss_warns(self):
-        """A non-numeric rToneFreq cell is malformed, distinct from out-of-table."""
+        """The 'Tone' path never parses rToneFreq, so any value (even garbage) is ignored."""
         csv = """\
 Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
 0,BadTone,146.520000,,0.000000,Tone,xyz,88.5,023,NN,FM,5.00,,,,,,
 """
-        with pytest.warns(UserWarning, match="malformed CTCSS tone value"):
+        with pytest.warns(UserWarning, match="transmit-only"):
             channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
 
@@ -138,6 +140,50 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
 """
         with pytest.warns(UserWarning, match="malformed DCS code value"):
             channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_tone_mode_is_receive_only_no_rx_filter(self):
+        """Regression proof: a valid CTCSS freq under 'Tone' must NOT program ctcss_dcs."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,TxTone,146.520000,,0.000000,Tone,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="transmit-only"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_cross_mode_warns(self):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,CrossCh,146.520000,,0.000000,Cross,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="unsupported tone mode"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_unknown_tone_mode_warns(self):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BogusCh,146.520000,,0.000000,Bogus,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="unsupported tone mode"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_blank_tone_mode_does_not_warn(self):
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,NoTone,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            channels = import_chirp_csv(csv)
+        tone_warnings = [
+            w
+            for w in caught
+            if "transmit-only" in str(w.message) or "unsupported tone mode" in str(w.message)
+        ]
+        assert tone_warnings == []
         assert channels[0].ctcss_dcs == 0
 
     def test_default_delay_and_priority(self):

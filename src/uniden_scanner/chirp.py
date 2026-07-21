@@ -67,23 +67,15 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                             stacklevel=2,
                         )
             elif tone_mode == "Tone":
-                try:
-                    ctcss_freq = f"{float(row.get('rToneFreq', '0')):.1f}"
-                except ValueError:
-                    warnings.warn(
-                        f"Channel '{name}' has malformed CTCSS tone value "
-                        f"{row.get('rToneFreq', '0')!r} — importing without tone",
-                        stacklevel=2,
-                    )
-                else:
-                    try:
-                        ctcss_dcs = ctcss_freq_to_wire(ctcss_freq)
-                    except ValueError:
-                        warnings.warn(
-                            f"Channel '{name}' has unsupported CTCSS tone "
-                            f"{row.get('rToneFreq', '0')} Hz — importing without tone",
-                            stacklevel=2,
-                        )
+                # CHIRP "Tone" is transmit-only encode (the access tone a TX
+                # radio sends); a receive-only scanner has no RX squelch
+                # requirement, so no CTCSS/DCS filter is programmed. rToneFreq
+                # is deliberately ignored.
+                warnings.warn(
+                    f"Channel '{name}' has transmit-only CHIRP 'Tone' mode "
+                    f"(no receive squelch tone) — importing without tone",
+                    stacklevel=2,
+                )
             elif tone_mode == "DTCS":
                 try:
                     dcs_code = int(row.get("DtcsCode", "0"))
@@ -102,6 +94,12 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                             f"{row.get('DtcsCode', '0')} — importing without tone",
                             stacklevel=2,
                         )
+            elif tone_mode != "":
+                warnings.warn(
+                    f"Channel '{name}' has unsupported tone mode {tone_mode!r} "
+                    f"— importing without tone",
+                    stacklevel=2,
+                )
             channels.append(
                 Channel(
                     index=len(channels) + 1,
