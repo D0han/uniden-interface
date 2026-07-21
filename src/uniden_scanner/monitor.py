@@ -104,7 +104,9 @@ class ScannerMonitor:
         self._current_tx: TransmissionEvent | None = None
         self._debounce_since: float | None = None
         self._debounce_closed_at: datetime | None = None
-        self._rssi_samples: list[int] = []
+        self._rssi_peak: int | None = None
+        self._rssi_sum: int = 0
+        self._rssi_count: int = 0
 
         # User-assignable callbacks
         self.on_transmission_start: Callable[[TransmissionEvent], None] | None = None
@@ -132,7 +134,7 @@ class ScannerMonitor:
             self._current_tx = None
             self._debounce_since = None
             self._debounce_closed_at = None
-            self._rssi_samples = []
+            self._reset_rssi()
             self._stop_event = threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop_event,), name="uniden-monitor", daemon=True
@@ -293,7 +295,7 @@ class ScannerMonitor:
                 self._debounce_closed_at = None
                 start_tx, start_cb = self._start_transmission(status)
                 if rssi is not None:
-                    self._rssi_samples.append(rssi)
+                    self._record_rssi(rssi)
 
             # Transmission continues, or hops to a different frequency/channel
             elif now_receiving and self._current_tx is not None:
@@ -309,12 +311,12 @@ class ScannerMonitor:
                     self._debounce_closed_at = None
                     start_tx, start_cb = self._start_transmission(status)
                     if rssi is not None:
-                        self._rssi_samples.append(rssi)
+                        self._record_rssi(rssi)
                 else:
                     self._debounce_since = None
                     self._debounce_closed_at = None
                     if rssi is not None:
-                        self._rssi_samples.append(rssi)
+                        self._record_rssi(rssi)
 
             # Squelch just closed — start debounce
             elif not now_receiving and self._current_tx is not None:
@@ -350,7 +352,7 @@ class ScannerMonitor:
         gets an independent copy rather than a reference to a value the
         monitor thread will change out from under it.
         """
-        self._rssi_samples = []
+        self._reset_rssi()
         tx = TransmissionEvent(
             started_at=datetime.now(tz=UTC),
             frequency=status.frequency,
@@ -376,11 +378,23 @@ class ScannerMonitor:
         ended = self._debounce_closed_at or now
         tx.ended_at = ended
         tx.duration_seconds = (ended - tx.started_at).total_seconds()
-        if self._rssi_samples:
-            tx.peak_signal_strength = max(self._rssi_samples)
-            tx.mean_signal_strength = sum(self._rssi_samples) / len(self._rssi_samples)
+        if self._rssi_count:
+            tx.peak_signal_strength = self._rssi_peak
+            tx.mean_signal_strength = self._rssi_sum / self._rssi_count
         self._current_tx = None
         self._debounce_since = None
         self._debounce_closed_at = None
-        self._rssi_samples = []
+        self._reset_rssi()
         return tx, self.on_transmission_end
+
+    def _record_rssi(self, rssi: int) -> None:
+        """Fold one RSSI sample into the running aggregates (called under lock)."""
+        self._rssi_peak = rssi if self._rssi_peak is None else max(self._rssi_peak, rssi)
+        self._rssi_sum += rssi
+        self._rssi_count += 1
+
+    def _reset_rssi(self) -> None:
+        """Clear the running RSSI aggregates (called under lock)."""
+        self._rssi_peak = None
+        self._rssi_sum = 0
+        self._rssi_count = 0

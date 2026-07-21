@@ -1009,6 +1009,38 @@ class TestScannerMonitor:
             monitor.stop()
 
         assert ended and ended[0].peak_signal_strength == 400
+        # All three samples were 400, so the running mean must equal 400 exactly.
+        assert ended[0].mean_signal_strength == 400
+
+    def test_monitor_rssi_memory_bounded_during_long_transmission(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """A transmission that never closes squelch must keep RSSI state O(1):
+        only the three running scalars, never an unbounded per-sample list."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+
+        # Many receive polls at the same freq/channel, squelch never closes.
+        mock_transport.queue_response(_make_glg_response())
+        for i in range(500):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+            mock_transport.queue_response(f"PWR,{100 + i},1553125")
+
+        config = MonitorConfig(poll_interval=0.001, include_signal_strength=True)
+        monitor = ScannerMonitor(scanner, config)
+        monitor.start()
+        try:
+            assert wait_until(lambda: monitor._rssi_count >= 50, timeout=2.0)
+            # No unbounded list state survives the refactor.
+            assert not hasattr(monitor, "_rssi_samples")
+            # Only the three O(1) aggregates track RSSI, and they stay scalar.
+            assert isinstance(monitor._rssi_peak, int)
+            assert isinstance(monitor._rssi_sum, int)
+            assert isinstance(monitor._rssi_count, int)
+        finally:
+            monitor.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -1168,7 +1200,9 @@ class TestStartReplacesDyingThreadAndResetsState:
         monitor._current_tx = TransmissionEvent(started_at=datetime.now(tz=UTC))
         monitor._debounce_since = time.monotonic()
         monitor._debounce_closed_at = datetime.now(tz=UTC)
-        monitor._rssi_samples = [10, 20, 30]
+        monitor._rssi_peak = 30
+        monitor._rssi_sum = 60
+        monitor._rssi_count = 3
 
         try:
             assert monitor.start() is True
@@ -1176,7 +1210,9 @@ class TestStartReplacesDyingThreadAndResetsState:
             assert monitor._current_tx is None
             assert monitor._debounce_since is None
             assert monitor._debounce_closed_at is None
-            assert monitor._rssi_samples == []
+            assert monitor._rssi_peak is None
+            assert monitor._rssi_sum == 0
+            assert monitor._rssi_count == 0
         finally:
             monitor.stop()
 
