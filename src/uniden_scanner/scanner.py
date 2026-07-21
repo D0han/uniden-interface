@@ -1022,6 +1022,8 @@ class Scanner:
             data = json.loads(json_text)
         except json.JSONDecodeError as exc:
             raise ValidationError(f"Invalid JSON: {exc}") from exc
+        except RecursionError as exc:
+            raise ValidationError("JSON import rejected: structure too deeply nested") from exc
         if not isinstance(data, list):
             raise ValidationError(
                 f"JSON import expects a top-level array, got {type(data).__name__}"

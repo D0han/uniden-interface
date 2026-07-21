@@ -2074,6 +2074,14 @@ class TestImportExport:
             scanner.import_channels_json("{not json")
         assert mock_transport.get_sent() == []
 
+    def test_import_channels_json_deeply_nested_raises_validation_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        payload = "[" * 100_000 + "]" * 100_000
+        with pytest.raises(ValidationError, match="too deeply nested"):
+            scanner.import_channels_json(payload)
+        assert mock_transport.get_sent() == []
+
     @pytest.mark.parametrize("json_text", ["42", "null"])
     def test_json_import_rejects_non_array_top_level(
         self, scanner: Scanner, mock_transport: MockTransport, json_text: str
