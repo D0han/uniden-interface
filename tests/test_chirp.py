@@ -110,6 +110,36 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             channels = import_chirp_csv(csv)
         assert channels[0].ctcss_dcs == 0
 
+    def test_malformed_tone_ctcss_warns(self):
+        """A non-numeric rToneFreq cell is malformed, distinct from out-of-table."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadTone,146.520000,,0.000000,Tone,xyz,88.5,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="malformed CTCSS tone value"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_malformed_tsql_ctcss_warns(self):
+        """A non-numeric cToneFreq cell is malformed, distinct from out-of-table."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadTSQL,146.520000,,0.000000,TSQL,88.5,abc,023,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="malformed CTCSS tone value"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
+    def test_malformed_dcs_warns(self):
+        """A non-numeric DtcsCode cell is malformed, distinct from out-of-table."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,BadDCS,146.520000,,0.000000,DTCS,88.5,88.5,notanumber,NN,FM,5.00,,,,,,
+"""
+        with pytest.warns(UserWarning, match="malformed DCS code value"):
+            channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 0
+
     def test_default_delay_and_priority(self):
         channels = import_chirp_csv(SAMPLE_CSV)
         for ch in channels:

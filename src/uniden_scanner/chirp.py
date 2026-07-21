@@ -50,31 +50,58 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
             ctcss_dcs = 0
             if tone_mode == "TSQL":
                 try:
-                    ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('cToneFreq', '0')):.1f}")
+                    ctcss_freq = f"{float(row.get('cToneFreq', '0')):.1f}"
                 except ValueError:
                     warnings.warn(
-                        f"Channel '{name}' has unsupported CTCSS tone "
-                        f"{row.get('cToneFreq', '0')} Hz — importing without tone",
+                        f"Channel '{name}' has malformed CTCSS tone value "
+                        f"{row.get('cToneFreq', '0')!r} — importing without tone",
                         stacklevel=2,
                     )
+                else:
+                    try:
+                        ctcss_dcs = ctcss_freq_to_wire(ctcss_freq)
+                    except ValueError:
+                        warnings.warn(
+                            f"Channel '{name}' has unsupported CTCSS tone "
+                            f"{row.get('cToneFreq', '0')} Hz — importing without tone",
+                            stacklevel=2,
+                        )
             elif tone_mode == "Tone":
                 try:
-                    ctcss_dcs = ctcss_freq_to_wire(f"{float(row.get('rToneFreq', '0')):.1f}")
+                    ctcss_freq = f"{float(row.get('rToneFreq', '0')):.1f}"
                 except ValueError:
                     warnings.warn(
-                        f"Channel '{name}' has unsupported CTCSS tone "
-                        f"{row.get('rToneFreq', '0')} Hz — importing without tone",
+                        f"Channel '{name}' has malformed CTCSS tone value "
+                        f"{row.get('rToneFreq', '0')!r} — importing without tone",
                         stacklevel=2,
                     )
+                else:
+                    try:
+                        ctcss_dcs = ctcss_freq_to_wire(ctcss_freq)
+                    except ValueError:
+                        warnings.warn(
+                            f"Channel '{name}' has unsupported CTCSS tone "
+                            f"{row.get('rToneFreq', '0')} Hz — importing without tone",
+                            stacklevel=2,
+                        )
             elif tone_mode == "DTCS":
                 try:
-                    ctcss_dcs = dcs_code_to_wire(int(row.get("DtcsCode", "0")))
+                    dcs_code = int(row.get("DtcsCode", "0"))
                 except ValueError:
                     warnings.warn(
-                        f"Channel '{name}' has unsupported DCS code "
-                        f"{row.get('DtcsCode', '0')} — importing without tone",
+                        f"Channel '{name}' has malformed DCS code value "
+                        f"{row.get('DtcsCode', '0')!r} — importing without tone",
                         stacklevel=2,
                     )
+                else:
+                    try:
+                        ctcss_dcs = dcs_code_to_wire(dcs_code)
+                    except ValueError:
+                        warnings.warn(
+                            f"Channel '{name}' has unsupported DCS code "
+                            f"{row.get('DtcsCode', '0')} — importing without tone",
+                            stacklevel=2,
+                        )
             channels.append(
                 Channel(
                     index=len(channels) + 1,
