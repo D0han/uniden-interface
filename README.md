@@ -386,7 +386,7 @@ uniden-scanner upload uv5r.csv --format chirp
 | `Mode` | Modulation | FM→FM, NFM→NFM, AM→AM, other→AUTO |
 | `TSQL`/`cToneFreq` | CTCSS/DCS | "TSQL" decode/squelch tones mapped to wire codes |
 | `Tone`/`rToneFreq` | CTCSS/DCS | "Tone" mode tones mapped to wire codes |
-| `Tone`/`DtcsCode` | CTCSS/DCS | "DTCS" codes mapped to wire codes |
+| `DTCS`/`DtcsCode` | CTCSS/DCS | "DTCS" codes mapped to wire codes |
 | `Skip` | Lockout | `"S"` → locked out of scan |
 
 **What gets dropped:** TX offset, duplex, TX power, tuning step, comments, and digital call fields — these have no equivalent on the BC125AT receive-only scanner.
