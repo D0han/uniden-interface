@@ -296,7 +296,10 @@ class ScannerMonitor:
         with self._lock:
             prev = self._last_status
             self._last_status = status
-            changed = prev is None or status != prev
+            changed = prev is None or (
+                dataclasses.replace(status, signal_strength=None)
+                != dataclasses.replace(prev, signal_strength=None)
+            )
             # Snapshot callback outside lock to avoid holding lock during call
             status_cb = self.on_status_change if changed else None
 

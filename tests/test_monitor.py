@@ -630,6 +630,103 @@ class TestScannerMonitor:
 
         assert len(statuses) >= 2  # at least scanning + receiving
 
+    def test_status_change_ignores_rssi_jitter(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """RSSI jitter across receiving polls must NOT fire on_status_change.
+
+        signal_strength is a raw ADC reading that changes almost every poll; it
+        is excluded from change detection so the callback keeps its
+        "meaningful transition" semantics.
+        """
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        statuses: list[ScannerStatus] = []
+
+        recv = _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        # scanning (first poll) → receiving, then several MORE receiving polls
+        # with a different RSSI each cycle but identical GLG state (no real
+        # transition). Queue drains → TransportError → monitor stops cleanly,
+        # giving a deterministic event count independent of poll timing.
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for rssi in (500, 512, 498, 505):
+            mock_transport.queue_response(recv)
+            mock_transport.queue_response(f"PWR,{rssi},1553125")
+
+        monitor = ScannerMonitor(
+            scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        )
+        monitor.on_status_change = lambda s: statuses.append(s)
+        monitor.start()
+        try:
+            assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        # Exactly 2: the initial scanning state, then the single
+        # scanning→receiving transition — NOT one event per jittering poll.
+        assert len(statuses) == 2
+
+    def test_status_change_still_fires_on_real_transition_with_rssi(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """Genuine squelch transitions must still fire even with RSSI enabled."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        statuses: list[ScannerStatus] = []
+
+        recv = _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        for _ in range(3):  # receiving
+            mock_transport.queue_response(recv)
+            mock_transport.queue_response("PWR,512,1553125")
+        for _ in range(3):  # back to scanning
+            mock_transport.queue_response(_make_glg_response())
+
+        monitor = ScannerMonitor(
+            scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        )
+        monitor.on_status_change = lambda s: statuses.append(s)
+        monitor.start()
+        try:
+            assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        # scanning → receiving → scanning: real transitions still fire (the fix
+        # excludes RSSI from the comparison, it does not over-suppress).
+        assert len(statuses) >= 2
+
+    def test_status_change_callback_receives_populated_rssi(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        """The comparison excludes signal_strength, but delivery still includes it."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        statuses: list[ScannerStatus] = []
+
+        recv = _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+        mock_transport.queue_response(_make_glg_response())  # scanning
+        mock_transport.queue_response(recv)  # receiving transition
+        mock_transport.queue_response("PWR,777,1553125")
+        for _ in range(3):
+            mock_transport.queue_response(recv)
+            mock_transport.queue_response("PWR,512,1553125")
+
+        monitor = ScannerMonitor(
+            scanner, MonitorConfig(poll_interval=0.01, include_signal_strength=True)
+        )
+        monitor.on_status_change = lambda s: statuses.append(s)
+        monitor.start()
+        try:
+            assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+        finally:
+            monitor.stop()
+
+        receiving = [s for s in statuses if s.is_receiving]
+        assert receiving  # a receiving transition was delivered
+        assert receiving[0].signal_strength == 777
+
     def test_debounce_prevents_false_end(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
