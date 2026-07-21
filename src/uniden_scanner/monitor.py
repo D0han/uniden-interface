@@ -164,6 +164,11 @@ class ScannerMonitor:
         with self._lock:
             if thread.is_alive():
                 _log.warning("Monitor thread did not stop within 5s; leaving it referenced")
+            # Currently unreachable: a naturally-exiting _run self-nulls
+            # self._thread before join() returns. Kept as a generation guard so
+            # that if a racing start() has already swapped in a different live
+            # thread (the C1-class race), we never null out that other thread's
+            # reference.
             elif self._thread is thread:
                 self._thread = None
 

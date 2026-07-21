@@ -384,7 +384,8 @@ uniden-scanner upload uv5r.csv --format chirp
 | `Name` | Name | Truncated to 16 characters |
 | `Frequency` | Frequency | MHz float → scanner format |
 | `Mode` | Modulation | FM→FM, NFM→NFM, AM→AM, other→AUTO |
-| `Tone`/`rToneFreq` | CTCSS/DCS | "Tone"/"TSQL" tones mapped to wire codes |
+| `TSQL`/`cToneFreq` | CTCSS/DCS | "TSQL" decode/squelch tones mapped to wire codes |
+| `Tone`/`rToneFreq` | CTCSS/DCS | "Tone" mode tones mapped to wire codes |
 | `Tone`/`DtcsCode` | CTCSS/DCS | "DTCS" codes mapped to wire codes |
 | `Skip` | Lockout | `"S"` → locked out of scan |
 

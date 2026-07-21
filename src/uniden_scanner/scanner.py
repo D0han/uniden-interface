@@ -651,7 +651,7 @@ class Scanner:
         return KeypadSettings.from_wire_fields(fields)
 
     def set_keypad(self, settings: KeypadSettings) -> None:
-        """KBP,lock,beep — Set keypad settings."""
+        """KBP,beep_level,lock — Set keypad settings."""
         self._program_execute("KBP", settings.to_wire_params())
 
     def get_priority(self) -> PriorityMode:
