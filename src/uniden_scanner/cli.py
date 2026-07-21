@@ -43,6 +43,8 @@ _BACKLIGHT_NAMES: dict[str, BacklightMode] = {
 }
 _BACKLIGHT_DISPLAY: dict[BacklightMode, str] = {v: k for k, v in _BACKLIGHT_NAMES.items()}
 
+MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024
+
 _PRIORITY_NAMES: dict[str, PriorityMode] = {
     "off": PriorityMode.OFF,
     "on": PriorityMode.ON,
@@ -300,11 +302,24 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
 @click.pass_context
 def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> None:
     """Upload channels from file (use '-' for stdin)."""
-    if input_file != "-" and not os.path.exists(input_file):
-        raise click.BadParameter(f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'")
+    if input_file != "-":
+        if not os.path.exists(input_file):
+            raise click.BadParameter(
+                f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
+            )
+        if os.path.getsize(input_file) > MAX_IMPORT_FILE_BYTES:
+            raise click.BadParameter(
+                f"File '{input_file}' exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
+                param_hint="'INPUT_FILE'",
+            )
     with _handle_errors(ctx.obj["port"], ctx.obj):
         if input_file == "-":
-            text = click.get_text_stream("stdin").read()
+            text = click.get_text_stream("stdin").read(MAX_IMPORT_FILE_BYTES + 1)
+            if len(text) > MAX_IMPORT_FILE_BYTES:
+                raise click.BadParameter(
+                    f"Input exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
+                    param_hint="'INPUT_FILE'",
+                )
         else:
             with open(input_file, encoding="utf-8") as f:
                 text = f.read()

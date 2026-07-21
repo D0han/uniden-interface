@@ -180,6 +180,20 @@ class TestCLI:
         assert result.exit_code == 2
         assert "does not exist" in result.output
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_rejects_oversized_file(self, mock_connect: MagicMock) -> None:
+        """A file over the import byte cap is rejected before any scanner connection."""
+        from uniden_scanner.cli import MAX_IMPORT_FILE_BYTES
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("big.csv", "wb") as f:
+                f.write(b"x" * (MAX_IMPORT_FILE_BYTES + 1))
+            result = runner.invoke(main, [*_T, "upload", "big.csv"])
+        assert result.exit_code != 0
+        assert "import limit" in result.output
+        mock_connect.assert_not_called()
+
     def test_upload_malformed_json_gives_clean_error(self) -> None:
         """Malformed JSON passed to upload must not dump a raw traceback."""
         runner = CliRunner()
@@ -1237,6 +1251,21 @@ class TestUploadStdin:
         runner = CliRunner()
         result = runner.invoke(main, [*_T, "upload", "/no/such/file.csv"])
         assert result.exit_code != 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_rejects_oversized_stdin(self, mock_connect: MagicMock) -> None:
+        """Stdin input over the byte cap is rejected without a scanner connection."""
+        from uniden_scanner.cli import MAX_IMPORT_FILE_BYTES
+
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            [*_T, "upload", "-f", "csv", "-"],
+            input="x" * (MAX_IMPORT_FILE_BYTES + 1),
+        )
+        assert result.exit_code != 0
+        assert "import limit" in result.output
+        mock_connect.assert_not_called()
 
 
 class TestAutoDetect:

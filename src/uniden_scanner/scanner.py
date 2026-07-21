@@ -64,6 +64,8 @@ from uniden_scanner.validators import (
 PROBE_BAUDRATES = (115200, 57600, 38400, 19200, 9600, 4800)
 PROBE_TIMEOUT = 0.5
 
+_MAX_IMPORT_TEXT_LEN = 16 * 1024 * 1024
+
 _log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
@@ -961,6 +963,10 @@ class Scanner:
         than failing mid-upload with a partially-written bank. A repeated
         channel index is logged as a warning, not a hard failure.
         """
+        if len(csv_text) > _MAX_IMPORT_TEXT_LEN:
+            raise ValidationError(
+                f"CSV import rejected: input exceeds {_MAX_IMPORT_TEXT_LEN} bytes"
+            )
         import decimal
 
         reader = csv.DictReader(io.StringIO(csv_text))
@@ -1018,6 +1024,10 @@ class Scanner:
         ``import_channels_csv`` for why. A repeated channel index is logged
         as a warning, not a hard failure.
         """
+        if len(json_text) > _MAX_IMPORT_TEXT_LEN:
+            raise ValidationError(
+                f"JSON import rejected: input exceeds {_MAX_IMPORT_TEXT_LEN} bytes"
+            )
         try:
             data = json.loads(json_text)
         except json.JSONDecodeError as exc:
