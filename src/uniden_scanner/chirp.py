@@ -78,23 +78,37 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                     name,
                 )
             elif tone_mode == "DTCS":
-                try:
-                    dcs_code = int(row.get("DtcsCode", "0"))
-                except ValueError:
+                dcs_polarity = row.get("DtcsPolarity", "NN")
+                # DtcsPolarity is <TX><RX>, each N (normal) or R (reversed).
+                # The scanner's DCS table has only normal-polarity codes, so a
+                # reversed RX polarity ("*R") cannot be represented — programming
+                # the normal code would silently never break squelch. The TX
+                # character is irrelevant to this receive-only device.
+                if dcs_polarity[1:2].upper() == "R":
                     _log.warning(
-                        "Channel '%s' has malformed DCS code value %r — importing without tone",
+                        "Channel '%s' has reversed-polarity DCS (DtcsPolarity=%r) "
+                        "unsupported by this receive-only scanner — importing without tone",
                         name,
-                        row.get("DtcsCode", "0"),
+                        dcs_polarity,
                     )
                 else:
                     try:
-                        ctcss_dcs = dcs_code_to_wire(dcs_code)
+                        dcs_code = int(row.get("DtcsCode", "0"))
                     except ValueError:
                         _log.warning(
-                            "Channel '%s' has unsupported DCS code %s — importing without tone",
+                            "Channel '%s' has malformed DCS code value %r — importing without tone",
                             name,
                             row.get("DtcsCode", "0"),
                         )
+                    else:
+                        try:
+                            ctcss_dcs = dcs_code_to_wire(dcs_code)
+                        except ValueError:
+                            _log.warning(
+                                "Channel '%s' has unsupported DCS code %s — importing without tone",
+                                name,
+                                row.get("DtcsCode", "0"),
+                            )
             elif tone_mode != "":
                 _log.warning(
                     "Channel '%s' has unsupported tone mode %r — importing without tone",

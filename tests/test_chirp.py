@@ -168,6 +168,29 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
         )
         assert channels[0].ctcss_dcs == 0
 
+    def test_reversed_rx_dcs_polarity_warns(self, caplog):
+        """Reversed RX polarity (NR) can't be represented — warn and drop the tone."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,RevDCS,146.520000,,0.000000,DTCS,88.5,88.5,023,NR,FM,5.00,,,,,,
+"""
+        with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
+            channels = import_chirp_csv(csv)
+        assert any(
+            "reversed-polarity DCS" in r.getMessage() and r.levelno == logging.WARNING
+            for r in caplog.records
+        )
+        assert channels[0].ctcss_dcs == 0  # NOT wire 128 for DCS 023
+
+    def test_reversed_tx_only_dcs_polarity_still_programs(self):
+        """Reversed TX / normal RX (RN) is receivable — only RX polarity gates."""
+        csv = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,TxRevDCS,146.520000,,0.000000,DTCS,88.5,88.5,023,RN,FM,5.00,,,,,,
+"""
+        channels = import_chirp_csv(csv)
+        assert channels[0].ctcss_dcs == 128  # DCS 023 → wire 128, same as NN
+
     def test_tone_mode_is_receive_only_no_rx_filter(self, caplog):
         """Regression proof: a valid CTCSS freq under 'Tone' must NOT program ctcss_dcs."""
         csv = """\
