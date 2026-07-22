@@ -868,6 +868,48 @@ class TestCustomSearch:
         assert result.exit_code != 0
 
 
+class TestChannel:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_display_no_tone(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        ch = Channel(
+            index=1,
+            name="Police Dispatch",
+            frequency=Frequency.from_mhz("155.3125"),
+            modulation=Modulation.FM,
+            ctcss_dcs=0,
+            delay=Delay.TWO,
+            lockout=False,
+            priority=False,
+        )
+        mock_scanner.get_channel.return_value = ch
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "channel", "1"])
+        assert result.exit_code == 0
+        assert "CTCSS/DCS: None" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_display_ctcss_tone(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        ch = Channel(
+            index=1,
+            name="Police Dispatch",
+            frequency=Frequency.from_mhz("155.3125"),
+            modulation=Modulation.FM,
+            ctcss_dcs=76,
+            delay=Delay.TWO,
+            lockout=False,
+            priority=False,
+        )
+        mock_scanner.get_channel.return_value = ch
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "channel", "1"])
+        assert result.exit_code == 0
+        assert "CTCSS/DCS: CTCSS 100.0 Hz" in result.output
+
+
 class TestSetChannel:
     def test_set_channel_help(self) -> None:
         result = CliRunner().invoke(main, ["set-channel", "--help"])

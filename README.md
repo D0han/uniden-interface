@@ -141,6 +141,7 @@ uniden-scanner channel 1
 Channel 1: Police Dispatch
   Frequency: 155.3125 MHz
   Modulation: FM
+  CTCSS/DCS: None
   Delay: 2
   Lockout: False
   Priority: False

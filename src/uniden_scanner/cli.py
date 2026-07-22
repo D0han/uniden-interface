@@ -9,6 +9,7 @@ from contextlib import contextmanager
 
 import click
 
+from uniden_scanner.ctcss_dcs import wire_code_to_display
 from uniden_scanner.exceptions import (
     CommandError,
     CommandNotAvailableError,
@@ -252,6 +253,7 @@ def channel(ctx: click.Context, index: int) -> None:
             click.echo(f"Channel {index}: {ch.name or '(no name)'}")
             click.echo(f"  Frequency: {ch.frequency} MHz")
             click.echo(f"  Modulation: {ch.modulation.value}")
+            click.echo(f"  CTCSS/DCS: {wire_code_to_display(ch.ctcss_dcs)}")
             click.echo(f"  Delay: {ch.delay.value}")
             click.echo(f"  Lockout: {ch.lockout}")
             click.echo(f"  Priority: {ch.priority}")
