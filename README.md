@@ -15,7 +15,7 @@ library's perspective.
 
 ## Getting Started
 
-Install the package (Python 3.8+):
+Install the package (Python 3.11+):
 
 ```bash
 pip install uniden-scanner
@@ -403,6 +403,10 @@ index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priori
 2,Fire,154.0000,1540000,NFM,76,2,False,True
 ```
 
+Import files are capped at 8 MiB via the CLI (`upload`) and 16 MiB when calling the library's
+`import_channels_csv()` / `import_channels_json()` / `import_channels_chirp_csv()` directly —
+far more than a full 500-channel list requires, but a guard against pathological input.
+
 ---
 
 ## Remote & Virtual Serial Ports
@@ -758,6 +762,9 @@ poll. May be useful for monitoring battery state in portable setups.
 | `Scanner.auto_connect(port, timeout=2.0)` | Auto-detect baud rate and connect |
 | `close()` | Close connection (exits program mode if active) |
 | `program_mode()` | Context manager for explicit program mode batching |
+| `exit_program_mode()` | Force-exit program mode unconditionally; logs a warning if any `program_mode()` context is still open |
+| `in_program_mode` | Property — whether the library believes the scanner is currently in program mode |
+| `baudrate` | Property — the connected baud rate |
 | `get_model()` / `get_version()` | Scanner info |
 | `get_volume()` / `set_volume(0-15)` | Volume control |
 | `get_squelch()` / `set_squelch(0-15)` | Squelch control |
@@ -794,6 +801,20 @@ poll. May be useful for monitoring battery state in portable setups.
 | `import_channels_csv(text)` | Import from CSV |
 | `import_channels_json(text)` | Import from JSON |
 | `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
+
+#### Exceptions
+
+All exceptions inherit from `UnidenError`, so `except UnidenError:` catches everything the library raises.
+
+| Exception | Raised when |
+|-----------|-------------|
+| `CommandError` | Scanner returned `ERR` |
+| `CommandNotAvailableError` | Scanner returned `NG` — command not available in the current mode |
+| `ProgramModeError` | Entering or exiting program mode failed |
+| `ValidationError` | Input failed validation before being sent to the scanner (bad frequency, oversized import file, malformed channel name, etc.) |
+| `TransportError` | Communication transport failure |
+| `ConnectionLostError` | Connection was lost (e.g. USB disconnect) — subclass of `TransportError` |
+| `TransportTimeoutError` | Read timed out with no response — subclass of `TransportError` |
 
 #### ScannerMonitor
 
