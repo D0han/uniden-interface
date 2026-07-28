@@ -40,7 +40,8 @@ from uniden_scanner.scanner import Scanner
 
 SCANNER_URL = os.environ.get("SCANNER_URL", "")
 VMODEM_PATH = os.path.join(os.path.expanduser("~"), "vmodem0")
-SOCAT_CMD = ["socat", f"pty,link={VMODEM_PATH},waitslave", "tcp:192.168.100.13:54321"]
+VMODEM_TARGET = os.environ.get("VMODEM_TARGET", "tcp:192.168.100.13:54321")
+SOCAT_CMD = ["socat", f"pty,link={VMODEM_PATH},waitslave", VMODEM_TARGET]
 pytestmark = pytest.mark.hardware  # all tests in file get this marker
 _socat_proc: subprocess.Popen[bytes] | None = None  # kept alive for session
 

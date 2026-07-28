@@ -1,0 +1,160 @@
+# Changelog
+
+All notable changes to this project are documented here. Format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.0.0/); this project does not yet publish to
+PyPI, so version numbers track git tags rather than package releases.
+
+Reconstructed from git history — commit messages are the source of truth for exact detail; this
+file groups them by release and theme rather than reproducing every commit.
+
+## [2.3.1] - 2026-07-28
+
+### Changed
+- Corrected README/CLI documentation to match actual behavior throughout (wrong CSV sample
+  output, undocumented public API, two copy-paste-broken examples, an unpublishable install
+  command, an inaccurate CTCSS/DCS range, `make test` now actually excludes hardware tests).
+- `tests/test_docs.py` gained a second check: every name in `uniden_scanner.__all__` must appear
+  in README.md, to catch this class of drift going forward.
+- `Makefile`'s `test` target now runs `pytest -m "not hardware"`, matching what the README always
+  claimed and what the pre-commit hook already did.
+- `tests/test_hardware.py`'s socat fallback target is now overridable via `$VMODEM_TARGET`.
+
+## [2.3.0] - 2026-07-21
+
+### Added
+- `channel` CLI command now displays CTCSS/DCS tone info (`CTCSS 100.0 Hz`, `DCS 023`, `Search`,
+  `No Tone`, etc.) instead of a bare wire code.
+
+### Fixed
+- CHIRP import skips reversed receive-polarity DCS channels (`DtcsPolarity` ending in `R`) instead
+  of silently mis-programming them with the normal-polarity code.
+- CSV-injection escaping made bijective (round-trips correctly); malformed Hz-range
+  `frequency_raw` values are now rejected instead of silently truncated.
+
+### Changed
+- CHIRP import diagnostics now go through `logging.warning` for parity with `channels_io.py`.
+- `channels_io.py` extracted from `scanner.py` to keep the latter under the project's file-size
+  guideline; CHIRP import size capped like CSV/JSON.
+
+## [2.2.0] - 2026-07-21
+
+### Fixed
+- CHIRP `Tone` mode is now treated as transmit-only (no RX squelch tone programmed) instead of
+  being mapped as if it were a receive tone; unsupported tone modes now warn instead of failing
+  silently.
+- `ScannerMonitor` status-change detection no longer treats a `signal_strength`-only change as a
+  status change, avoiding a flood of spurious `on_status_change` callbacks during RSSI polling.
+- `reconnect()`'s program-mode interaction documented and covered.
+
+## [2.1.0] - 2026-07-21
+
+### Fixed
+- Bounded `send_raw` response reads at `MAX_FRAME_BYTES`; guarded against `RecursionError` on
+  deeply nested JSON import; capped import file/text size before parsing.
+- Bounded `ScannerMonitor`'s RSSI memory with running aggregates instead of unbounded accumulation.
+- Closed a race between the monitor's poll-loop self-finalization and a concurrent `start()`.
+- CHIRP import distinguishes malformed tone values from merely unsupported ones.
+- Hardware test fixture no longer leaks a `socat`/`vmodem0` process when hardware is unavailable.
+
+## [2.0.0] - 2026-07-18
+
+Breaking release — the largest single hardening pass in the project's history, covering security,
+concurrency, and input validation across the library.
+
+### Added
+- `TransportTimeoutError` (subclass of `TransportError`), exported at the package root.
+- `on_monitor_stopped` lifecycle callback so consumers learn why background polling stopped.
+- `ConnectionLostError` wrapping for transport-level `SerialException`s, with a deferred
+  `on_connection_lost` callback fired outside the scanner lock.
+
+### Changed (breaking)
+- `SearchSettings.direction` renamed to `code_search`; `SearchDirection` enum removed.
+- `SCG`/`SSG`/`CSG` bitmask polarity inverted to match the BC125AT spec (hardware-unverified,
+  isolated/revertible if a real device disagrees).
+- `KBP` (keypad) field order and beep-level encoding corrected per spec (same caveat).
+- `BacklightMode` `AO`/`AF` wire values swapped to match reference implementations
+  (bc125at-perl, bc125py) — also hardware-unverified pending confirmation.
+- `SerialTransport.reconnect()` removed (not part of the `Transport` protocol).
+- `upload_channels()` now returns the actual count of channels written.
+
+### Fixed — security and robustness
+- Rejected CR/LF/comma in protocol command and param framing as defense-in-depth against wire
+  injection; rejected non-ASCII and control characters in channel names and device responses.
+- Added a scheme allow-list to `SerialTransport` (blocks `spy://` file writes); capped
+  `read_until` at 4 KiB to bound memory growth from a hostile `socket://` peer.
+- Guarded CSV export against spreadsheet formula injection (OWASP CSV-injection pattern).
+- Made program-mode enter/exit idempotent and lock-atomic, closing TOCTOU races between
+  concurrent callers; tracked program-mode entry with a depth counter instead of a boolean.
+- Fixed several monitor thread-safety issues: join/zombie handling, atomic stop-event + thread
+  capture, lock-held publication of `_last_status`/`_current_tx`, and defensive snapshotting of
+  `current_transmission` and transmission-start events to prevent torn cross-thread reads.
+- Reclassified malformed device responses (`IndexError`/`UnicodeDecodeError`/raw `ValueError`) as
+  `CommandError` throughout; capped consecutive unexpected-exception retries in the monitor loop.
+- Validated channel name/delay/CTCSS unconditionally and at import time (CSV, JSON, and CHIRP);
+  enforced exact bitmask lengths at the validation boundary.
+- Raised the global lockout cap to the device max and made the GLF drain atomic under one lock,
+  fixing cross-call cursor corruption.
+
+### Testing
+- Added MockTransport injection hooks, `FakeSerial` fixture, CLI-to-Scanner integration tests,
+  and a full CTCSS/DCS table roundtrip sweep; de-flaked several monitor and CLI tests.
+
+## [1.1.1] - 2026-04-03
+
+### Fixed
+- QA pass: security hardening, concurrency fixes, and input validation ahead of the 2.0.0 rewrite.
+- Documented WIN/STS/POF/RST/BAV/EMG undocumented-command hardware test findings.
+- Added `get_battery_level()` (`BAV` command).
+
+## [1.1.0] - 2026-03-28
+
+### Added
+- Real-time scanner monitoring via the undocumented `GLG` command (`ScannerMonitor`,
+  `MonitorConfig`, `TransmissionEvent`, `ScannerStatus`).
+
+## [1.0.1] - 2026-03-22
+
+### Fixed
+- CSV import no longer crashes on empty optional fields.
+- CSV import accepts human-readable CTCSS/DCS values (e.g. `"CTCSS 100.0"`), not just raw codes.
+- CSV import auto-detects Hz-scale `frequency_raw` values and prefers `frequency_mhz` when present.
+
+## [1.0.0] - 2026-03-21
+
+First stable release.
+
+### Added
+- `status` CLI command showing every scanner setting in one view.
+- Baud-rate auto-detection (`Scanner.auto_connect`), with baud rate shown in error messages.
+- Hardware testing documentation and the `test-hw` Makefile target.
+
+## [0.4.0] - 2026-03-21
+
+### Added
+- Remote serial port support (pyserial URL schemes: `socket://`, `rfc2217://`, `spy://`); port
+  shown in CLI error messages.
+- Hardware validation against a real UBC125XLT, fixing several wire-format bugs found in the
+  process.
+
+## [0.3.0] - 2026-03-21
+
+### Added
+- `Delay` enum and full CLI coverage for scanner settings commands (keypad, search settings,
+  Close Call, channel/service/custom search groups, custom search ranges, weather alert, etc.).
+- Comprehensive CLI documentation and a docs-verification test (the ancestor of
+  `tests/test_docs.py`).
+
+### Changed
+- Broad pass on Pythonic patterns, typing, and CLI usability.
+
+## [0.2.0] - 2026-03-17
+
+### Added
+- Hardware integration tests and edge-case coverage; fixed a `PRG` (program mode) bug.
+- User-friendly CLI error handling.
+- CHIRP CSV import for Baofeng UV-5R (and compatible) channel lists.
+
+## [0.1.0] - 2026-03-16
+
+Initial release: core `Scanner` class, CLI, and CSV/JSON channel import/export replacing an
+earlier proof-of-concept.

@@ -4,6 +4,17 @@ Control your Uniden BC125AT / UBC125XLT / UBC126AT scanner from the terminal —
 channels, tweak settings, and watch live traffic with a single command. A Python library
 is also included for building your own scanner applications on top of the same protocol.
 
+## Contents
+
+- [Supported Models](#supported-models)
+- [Getting Started](#getting-started)
+- [CLI Reference](#cli-reference)
+- [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)
+- [Python Library](#python-library)
+- [Development](#development)
+- [Requirements](#requirements)
+- [License](#license)
+
 ## Supported Models
 
 - **BC125AT** — Uniden Bearcat 125AT (North America)
@@ -15,10 +26,12 @@ library's perspective.
 
 ## Getting Started
 
-Install the package (Python 3.11+):
+Not yet published to PyPI — install from a checkout (Python 3.11+):
 
 ```bash
-pip install uniden-scanner
+git clone <this-repository-url>
+cd uniden_interface
+pip install -e .
 ```
 
 Plug your scanner into USB, then try one of the examples below.
@@ -83,6 +96,7 @@ include all 10 custom search ranges.
 |--------|---------|-------------|
 | `-p, --port` | `/dev/ttyACM0` | Serial port or URL (e.g. `socket://host:port`) |
 | `-b, --baudrate` | auto-detect | Baud rate (probed from 115200 down to 4800 if omitted) |
+| `-h, --help` | — | Show help and exit |
 
 The `--port` option also accepts pyserial URL schemes for remote and virtual connections
 (see [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)):
@@ -90,6 +104,10 @@ The `--port` option also accepts pyserial URL schemes for remote and virtual con
 ```bash
 uniden-scanner -p socket://192.168.1.10:54321 info
 ```
+
+**Exit codes:** `0` on success. `1` for runtime/validation failures (transport errors, bad
+input, scanner-reported errors) — the message and a `Hint:` line go to stderr. `2` for CLI
+usage errors (missing/invalid arguments), formatted by Click.
 
 ### `info` — Show model and firmware version
 
@@ -113,6 +131,46 @@ uniden-scanner status
 # Include custom search ranges (10 additional queries)
 uniden-scanner status --extended
 ```
+```
+=== Scanner Info ===
+Model:    BC125AT
+Firmware: Version 1.01.00
+Volume:   8
+Squelch:  3
+
+=== Display & Power ===
+Backlight:    off
+Contrast:     8
+Charge time:  14 hours
+
+=== Keypad ===
+Lock: off
+Beep: on
+
+=== Scanning ===
+Priority:      off
+Weather alert: off
+Search delay:  2
+Code search:   off
+
+=== Close Call ===
+Mode:        off
+Alert beep:  off
+Alert light: off
+Bands:       11111
+
+=== Groups ===
+Channel groups: [1=on, 2=on, ..., 10=on]
+Service groups: [1=on, 2=on, ..., 10=on]
+Custom groups:  [1=on, 2=on, ..., 10=on]
+
+=== Global Lockout ===
+(none)
+```
+
+`--extended` inserts a `=== Custom Search Ranges ===` section (10 lines, one per range)
+before `=== Global Lockout ===`. Note `close-call`'s `cc_override` field is not shown by
+`status` — see the `close-call` command below.
 
 | Option | Description |
 |--------|-------------|
@@ -147,6 +205,10 @@ Channel 1: Police Dispatch
   Priority: False
 ```
 
+`CTCSS/DCS` renders one of: `None`, `CTCSS 100.0 Hz`, `DCS 23`, `Search`, `No Tone`, or
+`Unknown(N)` for an out-of-table wire code. An empty channel prints `Channel N: empty`;
+a channel with no name prints `Channel N: (no name)` in place of the name.
+
 ### `download` — Download all 500 channels to a file
 
 ```bash
@@ -155,9 +217,17 @@ uniden-scanner download channels.csv
 
 # JSON
 uniden-scanner download channels.json --format json
+
+# Write to stdout instead of a file
+uniden-scanner download - --format json > channels.json
 ```
 
-Progress is printed as channels are read. The file can be edited and re-uploaded.
+| Option | Description |
+|--------|-------------|
+| `-f, --format` | `csv` (default) or `json` |
+
+Progress is printed as channels are read (to stdout normally, or to stderr when `OUTPUT` is
+`-` so it doesn't mix with the piped data). The file can be edited and re-uploaded.
 
 ### `upload` — Upload channels from a file
 
@@ -170,6 +240,9 @@ uniden-scanner upload channels.json --format json
 
 # From CHIRP export (Baofeng UV-5R, etc.)
 uniden-scanner upload uv5r.csv --format chirp
+
+# Read from stdin instead of a file
+cat channels.csv | uniden-scanner upload -
 ```
 
 | Format | `--format` value | Description |
@@ -178,7 +251,13 @@ uniden-scanner upload uv5r.csv --format chirp
 | Native JSON | `json` | JSON produced by the `download` command |
 | CHIRP export | `chirp` | CHIRP "common CSV" export |
 
-Empty channels are skipped by default. Use the file you downloaded, edit it, then upload.
+| Option | Description |
+|--------|-------------|
+| `-f, --format` | `csv` (default), `json`, or `chirp` |
+| `--skip-empty / --no-skip-empty` | Skip empty channels when uploading (default: skip) |
+
+Use the file you downloaded, edit it, then upload. Files are capped at 8 MiB (see
+[CSV Format](#csv-format) below); this applies to `-` (stdin) too, measured in characters read.
 
 ### `set-channel INDEX [OPTIONS]` — Modify a channel's settings
 
@@ -200,7 +279,7 @@ uniden-scanner set-channel 10 --no-lockout
 | `--frequency MHZ` | Frequency in MHz |
 | `--name TEXT` | Channel name (max 16 characters) |
 | `--modulation` | `AUTO`, `AM`, `FM`, or `NFM` |
-| `--ctcss-dcs CODE` | CTCSS/DCS tone code (integer) |
+| `--ctcss-dcs CODE` | CTCSS/DCS wire code as a raw integer — `0` (none), `64`-`113` (CTCSS), `127` (search), `128`-`231` (DCS), or `240` (no tone). Display strings like `"CTCSS 100.0"` are accepted by CSV import (see [CSV Format](#csv-format)) but not by this flag. |
 | `--delay` | `-10`, `-5`, `0`, `1`, `2`, `3`, `4`, or `5` seconds |
 | `--lockout / --no-lockout` | Lock out channel from scanning |
 | `--priority / --no-priority` | Mark channel as priority |
@@ -309,6 +388,10 @@ uniden-scanner close-call --bands 11111
 | `--light / --no-light` | Enable or disable alert light |
 | `--bands` | 5-char bitmask (e.g. `11111`) |
 
+There is no `--override` flag for `cc_override` (the device-side Close Call override bit) —
+the CLI always preserves its current value when writing other fields. Set it via the Python
+library (`CloseCallSettings(cc_override=...)`) if needed.
+
 ### `channel-groups [MASK]` — Get or set channel group bitmask
 
 ```bash
@@ -346,7 +429,8 @@ uniden-scanner custom-search 1
 uniden-scanner custom-search 1 144.0000 148.0000
 ```
 
-Both `LOW` and `HIGH` must be provided together (in MHz), or omitted to show the current range.
+`INDEX` must be 1-10. Both `LOW` and `HIGH` must be provided together (in MHz), or omitted to
+show the current range.
 
 ### `lockout` — Manage global frequency lockout list
 
@@ -387,21 +471,46 @@ uniden-scanner upload uv5r.csv --format chirp
 | `Mode` | Modulation | FM→FM, NFM→NFM, AM→AM, other→AUTO |
 | `TSQL`/`cToneFreq` | CTCSS/DCS | "TSQL" decode/squelch tones mapped to wire codes |
 | `Tone`/`rToneFreq` | *(none)* | Transmit-only encode tone — no RX squelch programmed; `rToneFreq` ignored, imported without tone |
-| `DTCS`/`DtcsCode`/`DtcsPolarity` | CTCSS/DCS | Normal-polarity codes mapped to wire codes; reversed RX polarity (`NR`/`RR`) unsupported, imported without tone |
+| `DTCS`/`DtcsCode`/`DtcsPolarity` | CTCSS/DCS | Normal-polarity codes mapped to wire codes; reversed RX polarity (i.e. `DtcsPolarity`'s second character is `R`, as in `NR`/`RR`) unsupported, imported without tone |
 | `Skip` | Lockout | `"S"` → locked out of scan |
 
-**What gets dropped:** TX offset, duplex, TX power, tuning step, comments, and digital call fields — these have no equivalent on the BC125AT receive-only scanner.
+Any other `Tone` mode value (`Cross`, `TSQL-R`, etc.) — or a malformed `cToneFreq`/`DtcsCode` —
+is logged as a warning and the channel is imported with no tone rather than rejected.
+
+**What gets dropped:** TX offset, duplex, TX power, tuning step, `Location`, comments, and digital
+call fields — these have no equivalent on the BC125AT receive-only scanner. Imported channels are
+renumbered sequentially starting at 1 (CHIRP's `Location` index is not preserved), `delay` is
+always set to 2 seconds, and `priority` is always `False` — set these afterward with
+`set-channel` if needed.
 
 **Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT covers
-25–512 MHz. Any CHIRP channel outside 25–512 MHz is skipped with a warning printed to stderr.
+25–512 MHz. Any CHIRP channel outside 25–512 MHz is skipped with a `logging.warning` call (visible
+on stderr by default; suppressed if the embedding application reconfigures logging). A summary
+line (`"CHIRP import: N imported, M skipped"`) is logged if any rows were skipped. Import is
+capped at 500 channels, with excess rows dropped and a warning logged.
 
 ### CSV Format
 
 ```csv
 index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority
 1,Police,155.3125,1553125,FM,0,2,False,False
-2,Fire,154.0000,1540000,NFM,76,2,False,True
+2,Fire,154,1540000,NFM,76,2,False,True
 ```
+
+`frequency_mhz` is written by `Decimal` division and drops trailing zeros (`154.0000` exports
+as `154`, not `154.0000`) — both are accepted on import. `ctcss_dcs` accepts either a raw wire
+code (`76`) or a display string like `"CTCSS 100.0"` / `"DCS 023"` / `"None"` on import (see
+[`ctcss_dcs.py`](src/uniden_scanner/ctcss_dcs.py)); export always writes the raw code.
+`lockout`/`priority` accept `true`/`1`/`yes` case-insensitively as well as `True`/`False` on
+import. On import, `frequency_mhz` takes precedence over `frequency_raw` when both are present;
+`frequency_raw` values above the normal raw range are auto-detected as Hz and converted (must be
+a multiple of 100, or the row is rejected). Rows beyond 500 channels are dropped with a warning,
+and a duplicate `index` is logged as a warning rather than a hard failure.
+
+Channel names starting with `=`, `+`, `-`, `@`, a tab, or a carriage return are exported with a
+leading apostrophe (undone on import) as a CSV-injection guard, per OWASP recommendations — most
+spreadsheet apps treat a leading `'` as a text marker and hide it in the cell display, so this is
+invisible in normal use, but the raw CSV bytes (and this library's own re-import) do see it.
 
 Import files are capped at 8 MiB via the CLI (`upload`) and 16 MiB when calling the library's
 `import_channels_csv()` / `import_channels_json()` / `import_channels_chirp_csv()` directly —
@@ -566,30 +675,44 @@ def on_end(event):
     print(f"TX ended after {event.duration_seconds:.1f}s")
 
 config = MonitorConfig(poll_interval=0.1)
-with ScannerMonitor(scanner, config) as monitor:
-    monitor.on_transmission_start = on_start
-    monitor.on_transmission_end = on_end
+monitor = ScannerMonitor(scanner, config)
+# Assign callbacks BEFORE start()/__enter__ — the polling thread begins
+# immediately on entry, so callbacks assigned afterward can miss early events.
+monitor.on_transmission_start = on_start
+monitor.on_transmission_end = on_end
+with monitor:
     # Main thread does other work while monitor polls in background
     import time; time.sleep(60)
+
+# monitor.stop() (called by __exit__ above) must happen before scanner.close() —
+# a poll still in flight when the scanner closes surfaces as a broken connection
+# via on_monitor_stopped rather than a clean shutdown.
+scanner.close()
 ```
 
 #### ScannerStatus fields
+
+`ScannerStatus` is a frozen (immutable) dataclass. Fields marked *(property)* are derived, not
+stored.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `frequency` | `Frequency` | Current RX frequency (empty if scanning) |
 | `modulation` | `Modulation` | AM / FM / NFM |
 | `attenuation` | `bool` | RF attenuation on/off |
-| `ctcss_dcs` | `int` | CTCSS/DCS wire code (0-231) |
+| `ctcss_dcs` | `int` | CTCSS/DCS wire code — `0` (none), `64`-`113` (CTCSS), `127` (search), `128`-`231` (DCS), or `240` (no tone) |
 | `channel_name` | `str` | Channel display name |
 | `squelch_open` | `bool` | True = receiving a transmission |
 | `muted` | `bool` | True = audio muted |
 | `channel_number` | `int` | Channel index |
-| `signal_strength` | `int \| None` | RSSI 0-1023 from PWR (if available) |
-| `is_receiving` | `bool` | Squelch open and frequency present |
-| `is_scanning` | `bool` | No active reception |
+| `signal_strength` | `int \| None` | RSSI 0-1023. Always `None` from `get_status()` — only populated when a `ScannerMonitor` is running with `include_signal_strength=True` |
+| `is_receiving` *(property)* | `bool` | `squelch_open and not frequency.is_empty` |
+| `is_scanning` *(property)* | `bool` | `frequency.is_empty` — **not** the logical complement of `is_receiving`; a closed squelch on a non-empty frequency is neither |
 
 #### TransmissionEvent fields
+
+`TransmissionEvent` is a mutable dataclass — the object handed to `current_transmission` is a
+point-in-time snapshot, but the instance passed to `on_transmission_end` is already final.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -603,6 +726,15 @@ with ScannerMonitor(scanner, config) as monitor:
 | `channel_number` | `int` | Channel index |
 | `peak_signal_strength` | `int \| None` | Peak RSSI during transmission |
 | `mean_signal_strength` | `float \| None` | Mean RSSI during transmission |
+| `is_active` *(property)* | `bool` | `ended_at is None` |
+
+#### MonitorConfig fields
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `poll_interval` | `float` | `0.2` | Seconds between GLG polls |
+| `include_signal_strength` | `bool` | `False` | Also poll PWR each cycle for RSSI data |
+| `squelch_debounce` | `float` | `0.0` | Seconds to wait before declaring a transmission ended, to ignore brief squelch flutter at transmission edges |
 
 #### Connection resilience
 
@@ -617,6 +749,11 @@ if not scanner.ping():
 scanner.on_connection_lost = lambda err: print(f"Lost connection: {err}")
 ```
 
+`on_connection_lost` is typed `Callable[[TransportError], None]` but in practice only ever
+fires for `ConnectionLostError` (a `TransportError` subclass) — a plain timeout does not trigger
+it. It fires after the internal scanner lock is fully released, not synchronously at the point
+of failure, so it can run slightly after the call that detected the loss has already raised.
+
 #### Snapshot and restore
 
 ```python
@@ -628,10 +765,24 @@ with scanner.monitoring_session():
 # Original settings restored automatically
 ```
 
+`monitoring_session(include_channels=False)` wraps `snapshot()`/`restore()`. By default
+`snapshot()` captures every setting *except* the 500 channels (pass `include_channels=True` to
+include them — this issues 500 additional read commands) and never captures the global lockout
+frequency list (`GLF`), so restoring a snapshot does not undo `lock_frequency()`/
+`unlock_frequency()` calls made during the session. Both `snapshot(progress_callback=None)` and
+`restore(snap, progress_callback=None)` accept a `Callable[[int, int], None]` for progress
+reporting when channels are included, same shape as `download_all_channels`/`upload_channels`
+below.
+
 #### Channel lookup utilities
 
 ```python
-from uniden_scanner import find_channels_by_frequency, find_channels_in_range, build_frequency_index
+from uniden_scanner import (
+    Frequency,
+    find_channels_by_frequency,
+    find_channels_in_range,
+    build_frequency_index,
+)
 
 channels = scanner.download_all_channels()
 
@@ -653,8 +804,16 @@ ch = index.get(status.frequency.raw)
 ```python
 # Try undocumented commands
 fields = scanner.execute_raw("GLG")
-response = scanner.send_raw("STS\r")
+
+# send_raw requires an ASCII response with no control characters — STS's binary
+# reply does not qualify (see the STS section below for how to read it instead)
+response = scanner.send_raw("BAV\r")
 ```
+
+`execute_raw(command, params)` rejects `\r`/`\n` in the command and `\r`/`\n`/`,` in each
+param with `ValidationError` — a comma is only illegal in a *param*, not the command itself.
+`send_raw(data)` writes raw ASCII bytes (max 256 chars) and decodes the response as ASCII,
+raising `CommandError` on non-ASCII or control-character bytes in the reply.
 
 #### Undocumented commands — hardware test results
 
@@ -685,7 +844,7 @@ GLG,<FRQ>,<MOD>,<ATT>,<CTCSS_DCS>,<NAME1>,<NAME2>,<NAME3>,<SQL>,<MUT>,<TAG>,<CHA
      │      │     │       │           │       │       └─ Channel name
      │      │     │       │           │       └─ (empty on BC125AT)
      │      │     │       │           └─ (empty on BC125AT)
-     │      │     │       └─ CTCSS/DCS wire code (0-231)
+     │      │     │       └─ CTCSS/DCS wire code (0, 64-113, 127, 128-231, or 240)
      │      │     └─ Attenuation (empty or "1")
      │      └─ Modulation: AM, FM, NFM
      └─ Frequency in raw format (8-digit, same as CIN: 04460062 = 446.0062 MHz)
@@ -768,15 +927,15 @@ poll. May be useful for monitoring battery state in portable setups.
 | `get_model()` / `get_version()` | Scanner info |
 | `get_volume()` / `set_volume(0-15)` | Volume control |
 | `get_squelch()` / `set_squelch(0-15)` | Squelch control |
-| `get_status()` | Real-time scanner status via GLG (undocumented) |
-| `get_signal_strength()` | RSSI + frequency via PWR (undocumented, may not be supported) |
-| `get_battery_level()` | Battery level via BAV (undocumented) |
+| `get_status()` | Real-time scanner status via GLG (undocumented). `signal_strength` is always `None` here |
+| `get_signal_strength()` | Returns `tuple[int, Frequency] \| None` via PWR (undocumented, may not be supported). Propagates `TransportTimeoutError` rather than returning `None` on timeout |
+| `get_battery_level()` | Returns `int \| None` via BAV (undocumented). Also propagates `TransportTimeoutError` rather than returning `None` |
 | `ping()` | Health check — returns True if scanner responds |
 | `reconnect()` | Close and reopen connection |
-| `snapshot()` / `restore(snap)` | Capture/restore full scanner configuration |
-| `monitoring_session()` | Context manager: snapshot on enter, restore on exit |
-| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields (raises `ValidationError` if command/params contain `\r`, `\n`, or `,`) |
-| `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response |
+| `snapshot(include_channels=False, progress_callback=None)` / `restore(snap, progress_callback=None)` | Capture/restore scanner configuration. Channels excluded by default; global lockout frequencies (`GLF`) are never captured |
+| `monitoring_session(include_channels=False)` | Context manager: snapshot on enter, restore on exit |
+| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields. Raises `ValidationError` if the command contains `\r`/`\n`, or if any param contains `\r`/`\n`/`,` |
+| `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response (raises `CommandError` if the response isn't clean ASCII) |
 | `get_channel(index)` / `set_channel(ch)` | Channel read/write |
 | `delete_channel(index)` | Delete a channel |
 | `get_backlight()` / `set_backlight(mode)` | Backlight mode |
@@ -794,13 +953,20 @@ poll. May be useful for monitoring battery state in portable setups.
 | `get_global_lockout_frequencies()` | List locked frequencies |
 | `lock_frequency(freq)` / `unlock_frequency(freq)` | Frequency lockout |
 | `clear_all_memory()` | Erase all channels |
-| `download_all_channels()` | Bulk download 500 channels |
-| `upload_channels(channels)` | Bulk upload channels |
-| `export_channels_csv(channels)` | Export to CSV string |
-| `export_channels_json(channels)` | Export to JSON string |
-| `import_channels_csv(text)` | Import from CSV |
-| `import_channels_json(text)` | Import from JSON |
-| `import_channels_chirp_csv(text)` | Import from CHIRP CSV export |
+| `download_all_channels(progress_callback=None)` | Bulk download 500 channels. `progress_callback` is `Callable[[int, int], None]` (current, total) |
+| `upload_channels(channels, skip_empty=True, progress_callback=None)` | Bulk upload channels, returns the `int` count actually written |
+| `export_channels_csv(channels)` | Export to CSV string — `@staticmethod`, no connection needed |
+| `export_channels_json(channels)` | Export to JSON string — `@staticmethod`, no connection needed |
+| `import_channels_csv(text)` | Import from CSV — `@staticmethod`, no connection needed |
+| `import_channels_json(text)` | Import from JSON — `@staticmethod`, no connection needed |
+| `import_channels_chirp_csv(text)` | Import from CHIRP CSV export — `@staticmethod`, no connection needed |
+
+The five `*_channels_*` import/export methods are `@staticmethod` — call them as
+`Scanner.export_channels_csv(channels)` without a live connection, e.g. to convert files
+offline.
+
+Also on `Scanner`: `on_connection_lost` — a `Callable[[TransportError], None] | None` callback
+(see [Connection resilience](#connection-resilience) above).
 
 #### Exceptions
 
@@ -820,15 +986,17 @@ All exceptions inherit from `UnidenError`, so `except UnidenError:` catches ever
 
 | Method/Property | Description |
 |----------------|-------------|
-| `ScannerMonitor(scanner, config)` | Create monitor with optional config |
-| `start()` / `stop()` | Start/stop background polling thread |
+| `ScannerMonitor(scanner, config)` | Create monitor with optional `MonitorConfig` |
+| `start()` | Start background polling thread. Returns `True` if a new thread was started, `False` if a healthy one was already running |
+| `stop()` | Stop polling thread, joined with a 5s bound |
 | `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
 | `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
-| `on_status_change` | Callback: `(ScannerStatus) -> None` |
-| `status` | Last polled `ScannerStatus` |
+| `on_status_change` | Callback: `(ScannerStatus) -> None`, fired whenever polled status changes (`signal_strength` excluded from the comparison) |
+| `on_monitor_stopped` | Callback: `(Exception \| None) -> None`, fired once when the poll loop exits — the only signal that the background thread died. Argument is `None` for a clean `stop()`, or the exception that ended the loop |
+| `status` | Last polled `ScannerStatus`, or `None` before the first poll |
 | `is_running` | True if polling thread is active |
 | `is_receiving` | True if scanner is receiving |
-| `current_transmission` | In-progress `TransmissionEvent` or None |
+| `current_transmission` | In-progress `TransmissionEvent` snapshot, or `None` |
 
 #### Program Mode
 
@@ -848,10 +1016,106 @@ with scanner.program_mode():
 from uniden_scanner import Frequency
 
 f = Frequency.from_mhz("155.3125")
-print(f.mhz)          # Decimal('155.3125')
-print(f.wire_format)   # '01553125'
-print(f.is_empty)      # False
+print(f.raw)           # 1553125 — raw wire value (Hz / 100)
+print(f.mhz)            # Decimal('155.3125')
+print(f.wire_format)    # '01553125' — 8-digit zero-padded wire string
+print(f.is_empty)       # False
+print(str(f))            # '155.3125' — __str__ always pads to 4 decimal places
+print(str(Frequency.from_mhz("154")))  # '154.0000' — unlike str(f.mhz), which gives '154'
 ```
+
+`Frequency` is a frozen dataclass wrapping a single `raw: int` field; the constructor accepts
+`Frequency(raw=1553125)` directly as well as `Frequency.from_mhz(...)`. Note the asymmetry: CSV
+export uses `str(f.mhz)` (bare `Decimal`, trailing zeros dropped — see [CSV Format](#csv-format)),
+while `__str__`/`print(f)` always shows 4 decimals.
+
+#### Channel and setting dataclasses
+
+Most `get_*`/`set_*` methods above exchange one of these dataclasses. All are regular
+(mutable) `@dataclass`es unless noted.
+
+`Channel` — passed to `get_channel()`/`set_channel()` and every import/export function:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `index` | `int` | required | 1-500 |
+| `name` | `str` | `""` | Max 16 ASCII chars, no commas/control chars |
+| `frequency` | `Frequency` | empty | See [Frequency](#frequency) above |
+| `modulation` | `Modulation` | `AUTO` | |
+| `ctcss_dcs` | `int` | `0` | Wire code — see [CTCSS/DCS](#set-channel-index-options--modify-a-channels-settings) |
+| `delay` | `Delay` | `TWO` | |
+| `lockout` | `bool` | `False` | |
+| `priority` | `bool` | `False` | |
+| `is_empty` *(property)* | `bool` | — | `frequency.is_empty` |
+
+`CloseCallSettings` — `get_close_call()`/`set_close_call()`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `mode` | `CloseCallMode` | `OFF` | |
+| `alert_beep` | `bool` | `False` | |
+| `alert_light` | `bool` | `False` | |
+| `bands` | `list[bool]` | 5 × `True` | Band enable flags |
+| `cc_override` | `bool` | `False` | Device-side override bit; no CLI flag (see [`close-call`](#close-call-options--get-or-set-close-call-settings) above) |
+
+`SearchSettings` — `get_search_settings()`/`set_search_settings()`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `delay` | `Delay` | `TWO` | |
+| `code_search` | `bool` | `False` | CTCSS/DCS tone search on/off |
+
+`KeypadSettings` — `get_keypad()`/`set_keypad()`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `lock` | `bool` | `False` | |
+| `beep` | `bool` | `True` | |
+
+`CustomSearchRange` — `get_custom_search_range()`/`set_custom_search_range()`:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `index` | `int` | `1` | 1-10 |
+| `lower` | `Frequency` | empty | |
+| `upper` | `Frequency` | empty | |
+
+`ScannerGroup`, `ServiceSearchGroup`, `CustomSearchGroup` — each a single field,
+`groups: list[bool]` (10 × `True` default), for `get_channel_group()`/`get_service_search_group()`/
+`get_custom_search_group()` and their `set_*` counterparts.
+
+`ScannerSnapshot` — returned by `snapshot()`, consumed by `restore()`. Mirrors every setting
+above (`volume`, `squelch`, `backlight`, `contrast`, `charge_time`, `keypad`, `priority`,
+`weather_alert`, `search_settings`, `close_call`, `channel_group`, `service_search_group`,
+`custom_search_group`, `custom_search_ranges`) plus `channels: list[Channel] | None` (populated
+only when `snapshot(include_channels=True)` was used). Not exported as a public field table
+above because it's rarely constructed by hand — see [Snapshot and restore](#snapshot-and-restore).
+
+#### Enums
+
+| Enum | Members |
+|------|---------|
+| `Modulation` (str) | `AUTO`, `AM`, `FM`, `NFM` |
+| `BacklightMode` (str) | `ALWAYS_OFF`, `ALWAYS_ON`, `KEYPRESS`, `SQUELCH`, `KEY_AND_SQUELCH` |
+| `PriorityMode` (int) | `OFF`, `ON`, `PLUS_ON`, `DO_NOT_DISTURB` |
+| `Delay` (int) | `NEG_10`, `NEG_5`, `ZERO`, `ONE`, `TWO`, `THREE`, `FOUR`, `FIVE` (values `-10`, `-5`, `0`..`5`) |
+| `CloseCallMode` (int) | `OFF`, `PRIORITY`, `DO_NOT_DISTURB` |
+
+#### Transports
+
+`Scanner.connect()`/`auto_connect()` build a `SerialTransport` internally; construct one of these
+directly only if you need to inject a custom transport (e.g. in tests).
+
+| Class | Description |
+|-------|-------------|
+| `Transport` | Abstract base — the interface `Scanner` depends on |
+| `SerialTransport` | pyserial-backed transport, used by `Scanner.connect`/`auto_connect` |
+| `MockTransport` | In-memory transport for tests — queue canned responses, no real I/O |
+
+#### Module-level helpers
+
+Beyond `channel_to_dict`/`channel_from_dict` and the lookup functions above, `__version__`
+(`str`) exposes the installed package version, read from distribution metadata at import time.
 
 ---
 
@@ -865,12 +1129,12 @@ pip install -e ".[dev]"
 
 | Target | Description |
 |--------|-------------|
-| `make test` | Run all tests |
-| `make test-cov` | Run tests with coverage report |
+| `make test` | Run all non-hardware tests (`pytest -m "not hardware"`) |
+| `make test-cov` | Run non-hardware tests with a coverage report |
 | `make lint` | Lint with `ruff` |
 | `make typecheck` | Type-check with `mypy --strict` |
 | `make format` | Auto-format code (`ruff format` + `ruff check --fix`) |
-| `make check-docs` | Verify README documents all CLI commands |
+| `make check-docs` | Run `tests/test_docs.py` — verifies README documents every CLI command and every name in `uniden_scanner.__all__` |
 | `make test-hw` | Run hardware integration tests (requires `SCANNER_URL`) |
 | `make check` | Run `lint` + `typecheck` + `test` + `check-docs` |
 | `make all` | Auto-format, then run all checks |
@@ -893,8 +1157,9 @@ large files). Run `make hooks-run` to check the whole tree on demand.
 
 ### Hardware testing
 
-Hardware tests verify behaviour against a real Uniden scanner connected via serial
-or a remote socket. They are **skipped** during normal `make test` runs.
+Hardware tests (`tests/test_hardware.py`, marked `@pytest.mark.hardware`) verify behaviour
+against a real Uniden scanner connected via serial or a remote socket. They are **skipped**
+during normal `make test` runs.
 
 To run them, set the `SCANNER_URL` environment variable and use the `test-hw` target:
 
@@ -906,6 +1171,11 @@ make test-hw SCANNER_URL=/dev/ttyACM0
 make test-hw SCANNER_URL=socket://192.168.1.10:54321
 ```
 
+If `SCANNER_URL` is unset, the test fixture falls back to a `socat`-bridged virtual serial
+port at `~/vmodem0`, spawned against `$VMODEM_TARGET` (defaults to a lab-specific address —
+override it for your own network, or just set `SCANNER_URL` instead). This fallback exists for
+the project's own CI-like setup and is unlikely to apply to a fresh checkout.
+
 Tests preserve and restore device state, so running them is non-destructive.
 
 Run `make check` to validate everything before committing:
@@ -913,3 +1183,33 @@ Run `make check` to validate everything before committing:
 ```bash
 make check
 ```
+
+### Project structure
+
+```
+src/uniden_scanner/
+  __init__.py      Public API surface (__all__)
+  scanner.py        Scanner — connection, program mode, all get_*/set_* commands
+  cli.py             Click CLI (uniden-scanner entry point)
+  models.py          Dataclasses/enums: Channel, Frequency, ScannerStatus, settings types
+  monitor.py          ScannerMonitor — background GLG polling, transmission detection
+  ctcss_dcs.py         CTCSS/DCS wire-code <-> display-string tables and conversions
+  channels_io.py        CSV/JSON channel import/export
+  chirp.py               CHIRP CSV import
+  transport.py             Transport / SerialTransport / MockTransport
+  protocol.py               Wire framing: command send + response parsing
+  validators.py             Input validation (raises ValidationError)
+  exceptions.py             Exception hierarchy (UnidenError and subclasses)
+tests/               One test module per src module, plus test_hardware.py, test_e2e.py,
+                     test_cli_integration.py, and test_docs.py (README/API sync checks)
+```
+
+## Requirements
+
+- Python 3.11+
+- Runtime: [`pyserial`](https://pypi.org/project/pyserial/) >= 3.5, [`click`](https://pypi.org/project/click/) >= 8.0
+- Dev (`pip install -e ".[dev]"`): `pytest`, `pytest-cov`, `pytest-timeout`, `mypy`, `ruff`, `types-pyserial`, `pre-commit`
+
+## License
+
+MIT — see [LICENSE](LICENSE).

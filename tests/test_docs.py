@@ -1,10 +1,11 @@
-"""Verify that README.md documents every CLI command."""
+"""Verify that README.md documents every CLI command and public API name."""
 
 import re
 from pathlib import Path
 
 import click
 
+import uniden_scanner
 from uniden_scanner.cli import main
 
 
@@ -25,3 +26,21 @@ def test_all_commands_documented_in_readme() -> None:
                     missing.append(f"{name} {sub_name}")
 
     assert not missing, f"Commands missing from README.md: {missing}"
+
+
+def test_all_public_api_names_documented_in_readme() -> None:
+    """Every name exported in uniden_scanner.__all__ must appear somewhere in README.md.
+
+    This is a name-presence check, not a signature check — it catches wholesale omissions
+    (a class or exception nobody ever mentions) rather than stale parameter lists. Keeps
+    the drift that accumulates between "add to __all__" and "document it" from going
+    unnoticed for a whole release cycle.
+    """
+    readme = Path(__file__).resolve().parent.parent / "README.md"
+    content = readme.read_text()
+
+    missing = [
+        name for name in uniden_scanner.__all__ if not re.search(rf"\b{re.escape(name)}\b", content)
+    ]
+
+    assert not missing, f"Public API names missing from README.md: {missing}"
