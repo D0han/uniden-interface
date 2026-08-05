@@ -7,6 +7,17 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [2.3.4] - 2026-08-05
+
+### Fixed
+- `upload` now bounds its local-file read the same way the stdin branch already did, instead of
+  gating on a one-time `os.path.getsize()` check that a file could outgrow before the read. Dropping
+  the now-redundant pre-flight stat also removes the last `upload` code that ran outside
+  `_handle_errors`, so a file that disappears mid-invocation produces a clean CLI error rather than
+  a raw traceback. A missing path still yields Click's usage error.
+- A broken stdout pipe (`download - | head`) now reports the closed pipe instead of an unrelated
+  hint about the serial port and baud rate.
+
 ## [2.3.3] - 2026-08-05
 
 ### Fixed
