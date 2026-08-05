@@ -258,11 +258,15 @@ class ScannerMonitor:
         # a racing start() cannot win the lock, see the event set, take the
         # replace branch and null _current_tx before we finalize the active
         # transmission — that would silently drop its on_transmission_end.
+        # A superseded generation skips the finalize entirely: by then
+        # self._current_tx belongs to the thread that replaced us (or start()
+        # already reset it to None), and its loss is the accepted cost of the
+        # abandoned-thread recovery path start() documents.
         end_tx: TransmissionEvent | None = None
         end_cb: Callable[[TransmissionEvent], None] | None = None
         with self._lock:
             stop_event.set()
-            if self._current_tx is not None:
+            if not self._is_superseded() and self._current_tx is not None:
                 end_tx, end_cb = self._finalize_transmission()
         if end_cb is not None and end_tx is not None:
             self._safe_callback(end_cb, end_tx)
@@ -281,6 +285,17 @@ class ScannerMonitor:
         except Exception:
             _log.exception("Monitor callback raised; continuing")
 
+    def _is_superseded(self) -> bool:
+        """True if a newer generation has taken over (call under ``self._lock``).
+
+        ``start()`` reassigns ``self._thread`` atomically with resetting the
+        status/transmission state, so a thread abandoned by ``start()`` — after
+        ``stop()``'s join timed out on it — must not touch that state once its
+        blocked poll finally returns. ``self._thread is None`` means no
+        generation owns the monitor, so there is nothing to be superseded by.
+        """
+        return self._thread is not None and self._thread is not threading.current_thread()
+
     def _process_status(
         self,
         status: ScannerStatus,
@@ -294,6 +309,8 @@ class ScannerMonitor:
         hop_end_tx: TransmissionEvent | None = None
 
         with self._lock:
+            if self._is_superseded():
+                return
             prev = self._last_status
             self._last_status = status
             changed = prev is None or (

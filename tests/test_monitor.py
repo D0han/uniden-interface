@@ -1271,6 +1271,90 @@ class TestMonitorRobustness:
         assert monitor._thread is new_thread
         monitor.stop()
 
+    def test_superseded_thread_does_not_inject_stale_poll_into_new_generation(
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A zombie generation's belated poll must not mutate the live
+        generation's state: no phantom on_transmission_end, and no second
+        on_transmission_start splitting one continuous transmission in two."""
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+
+        # Gen 1 gets one squelch-closed frame; gen 2 then sees an unbroken run
+        # of receiving frames on a single frequency.
+        mock_transport.queue_response(_make_glg_response())
+        for _ in range(400):
+            mock_transport.queue_response(
+                _make_glg_response(freq="1553125", mod="FM", sql="1", name="CH1", chan="1")
+            )
+
+        real_get_status = scanner.get_status
+        first_poll_returned = threading.Event()
+        release_zombie = threading.Event()
+        call_lock = threading.Lock()
+        calls = [0]
+
+        def gated_get_status() -> ScannerStatus:
+            # Park the FIRST poll *after* the real call returned, so the
+            # scanner lock is already released and gen 2 can poll freely while
+            # gen 1 sits holding a now-stale status.
+            status = real_get_status()
+            with call_lock:
+                n = calls[0]
+                calls[0] += 1
+            if n == 0:
+                first_poll_returned.set()
+                assert release_zombie.wait(timeout=5.0)
+            return status
+
+        monkeypatch.setattr(scanner, "get_status", gated_get_status)
+
+        started: list[TransmissionEvent] = []
+        ended: list[TransmissionEvent] = []
+        stopped: list[Exception | None] = []
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        monitor.on_transmission_start = lambda evt: started.append(evt)
+        monitor.on_transmission_end = lambda evt: ended.append(evt)
+        monitor.on_monitor_stopped = lambda reason: stopped.append(reason)
+
+        monitor.start()
+        assert wait_until(lambda: first_poll_returned.is_set(), timeout=2.0)
+        zombie = monitor._thread
+        assert zombie is not None
+
+        # Simulate stop()'s 5s join expiring without really waiting 5s.
+        monkeypatch.setattr(zombie, "join", lambda timeout=None: None)
+        monitor.stop()
+        assert zombie.is_alive()
+
+        assert monitor.start() is True
+        live = monitor._thread
+        assert live is not None
+        assert live is not zombie
+        assert wait_until(lambda: len(started) == 1, timeout=2.0)
+
+        # The zombie's stale squelch-closed poll now lands in the middle of the
+        # live generation's ongoing transmission.
+        release_zombie.set()
+        assert wait_until(lambda: not zombie.is_alive(), timeout=2.0)
+        sent_before = len(mock_transport.get_sent())
+        assert wait_until(lambda: len(mock_transport.get_sent()) > sent_before + 3, timeout=2.0)
+
+        assert ended == [], "zombie generation finalized the live generation's transmission"
+        assert len(started) == 1, "continuous transmission was split by a stale poll"
+        current = monitor.current_transmission
+        assert current is not None
+        assert current.started_at == started[0].started_at
+        assert monitor._thread is live
+        # The zombie still reports its own shutdown — deliberate, mirrors
+        # test_start_during_winding_down_window_replaces_thread.
+        assert stopped == [None]
+
+        monitor.stop()
+
     def test_stop_from_within_callback_on_monitor_thread_does_not_raise(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:
