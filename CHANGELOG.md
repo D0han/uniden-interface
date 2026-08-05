@@ -7,6 +7,20 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [2.3.2] - 2026-08-05
+
+### Fixed
+- `ScannerMonitor` now ignores polls from a superseded generation. A thread abandoned by
+  `stop()`'s join timeout could return from its blocked poll after `start()` had installed a new
+  generation, then finalize or split the live generation's transmission — firing a phantom
+  `on_transmission_end` and an extra `on_transmission_start` that cut one continuous transmission
+  in two. A superseded generation still reports its own shutdown via `on_monitor_stopped`.
+- `download` no longer truncates its destination file before the download succeeds. A
+  mid-download transport failure previously left an existing backup at that path destroyed; the
+  file is now written only once all 500 channels are in memory. Writability is still probed up
+  front, in a non-truncating mode, so an unwritable destination still fails before the slow
+  download starts rather than after it.
+
 ## [2.3.1] - 2026-07-28
 
 ### Changed
