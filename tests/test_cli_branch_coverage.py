@@ -1,4 +1,6 @@
-"""E2E CLI tests covering flows not exercised by test_cli.py.
+"""Mocked-Scanner CLI tests covering cli.py branches test_cli.py misses.
+
+For real wire-level coverage, see tests/test_cli_integration.py.
 
 Coverage targets (previously-uncovered cli.py branches; see cli.py for current
 line numbers, which drift as the file changes):

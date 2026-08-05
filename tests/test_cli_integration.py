@@ -9,14 +9,28 @@ instead of passing silently.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from click.testing import CliRunner
 
+from uniden_scanner import transport
 from uniden_scanner.cli import main
 
 from .conftest import FakeSerial
 
 _T = ["-p", "/dev/test", "-b", "9600"]
+
+# Real CHIRP export format (matches tests/test_chirp.py's SAMPLE_CSV header).
+# NormDCS/RevDCS differ only in DtcsPolarity; OutRange is below the scanner's band.
+_CHIRP_CSV = """\
+Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL
+0,Simplex,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,
+1,Repeater,146.940000,-,0.600000,TSQL,103.5,103.5,023,NN,NFM,5.00,,,,,,
+2,NormDCS,146.550000,,0.000000,DTCS,88.5,88.5,023,NN,FM,5.00,,,,,,
+3,RevDCS,146.580000,,0.000000,DTCS,88.5,88.5,023,NR,FM,5.00,,,,,,
+4,OutRange,10.000000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,
+"""
 
 
 def _queue_wire_responses(monkeypatch: pytest.MonkeyPatch, *responses: bytes) -> None:
@@ -30,6 +44,19 @@ def _queue_wire_responses(monkeypatch: pytest.MonkeyPatch, *responses: bytes) ->
         return queue.pop(0)
 
     monkeypatch.setattr(FakeSerial, "read_until", read_until)
+
+
+def _record_probe_baudrates(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Record the baud rate of every serial_for_url call, keeping `fake_serials` intact."""
+    inner = transport.serial_module.serial_for_url
+    rates: list[int] = []
+
+    def recording(port: str, baudrate: int, **kwargs: Any) -> Any:
+        rates.append(baudrate)
+        return inner(port, baudrate, **kwargs)
+
+    monkeypatch.setattr("uniden_scanner.transport.serial_module.serial_for_url", recording)
+    return rates
 
 
 class TestCliWireIntegration:
@@ -116,3 +143,77 @@ class TestCliWireIntegration:
 
         assert "Test,155.3125" in exported
         assert "Fire,154.3625" in exported
+
+    def test_info_without_baudrate_probes_rates_on_the_real_wire(
+        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """README's first example (`info`, no -b) end-to-end through auto_connect.
+
+        test_cli.py mocks `Scanner.auto_connect` wholesale and test_scanner.py
+        mocks `SerialTransport` below it; neither proves the CLI's no-baudrate
+        path reaches a real MDL handshake or connects at the rate it found.
+        """
+        probed = _record_probe_baudrates(monkeypatch)
+        _queue_wire_responses(
+            monkeypatch,
+            b"ERR\r",  # 115200: garbage back -> CommandError
+            b"",  # 57600: silence -> TransportTimeoutError
+            b"MDL,BC125AT\r",  # 38400: probe answers
+            b"MDL,BC125AT\r",  # reconnect at 38400, then `info`
+            b"VER,1.06.06\r",
+        )
+
+        result = CliRunner().invoke(main, ["-p", "/dev/test", "info"])
+
+        assert result.exit_code == 0
+        assert "Model: BC125AT" in result.output
+        assert "Version: 1.06.06" in result.output
+        # Probes stop at the first rate that answers, then reconnect at THAT rate.
+        assert probed == [115200, 57600, 38400, 38400]
+        assert [fs.written for fs in fake_serials] == [
+            [b"MDL\r"],
+            [b"MDL\r"],
+            [b"MDL\r"],
+            [b"MDL\r", b"VER\r"],
+        ]
+        assert all(fs.closed for fs in fake_serials)
+
+    def test_chirp_upload_parses_and_writes_real_wire_frames(
+        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """README's `upload --format chirp` with the real parser on the wire.
+
+        test_cli.py mocks `import_channels_chirp_csv` away, so nothing else
+        proves the parser's output and the CIN encoder agree — the seam
+        f40c7ec's reversed-DCS-polarity bug lived in.
+        """
+        _queue_wire_responses(
+            monkeypatch,
+            b"PRG,OK\r",
+            b"CIN,OK\r",
+            b"CIN,OK\r",
+            b"CIN,OK\r",
+            b"CIN,OK\r",
+            b"EPG,OK\r",
+        )
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("chirp.csv", "w", encoding="utf-8") as f:
+                f.write(_CHIRP_CSV)
+            result = runner.invoke(main, [*_T, "upload", "chirp.csv", "--format", "chirp"])
+
+        assert result.exit_code == 0
+        # 5 data rows in, 4 channels out: OutRange (10 MHz) is below the scanner's band.
+        assert len(_CHIRP_CSV.strip().split("\n")[1:]) == 5
+        assert "Uploaded 4 channels" in result.output
+        assert fake_serials[0].written == [
+            b"PRG\r",
+            b"CIN,1,Simplex,01465200,FM,0,2,0,0\r",
+            b"CIN,2,Repeater,01469400,NFM,77,2,0,0\r",
+            b"CIN,3,NormDCS,01465500,FM,128,2,0,0\r",
+            # RevDCS carries the same DtcsCode as NormDCS but ends up toneless:
+            # a regression to the pre-f40c7ec behavior would write 128 here.
+            b"CIN,4,RevDCS,01465800,FM,0,2,0,0\r",
+            b"EPG\r",
+        ]

@@ -1200,8 +1200,9 @@ src/uniden_scanner/
   protocol.py               Wire framing: command send + response parsing
   validators.py             Input validation (raises ValidationError)
   exceptions.py             Exception hierarchy (UnidenError and subclasses)
-tests/               One test module per src module, plus test_hardware.py, test_e2e.py,
-                     test_cli_integration.py, and test_docs.py (README/API sync checks)
+tests/               One test module per src module, plus test_hardware.py,
+                     test_cli_branch_coverage.py, test_cli_integration.py, and
+                     test_docs.py (README/API sync checks)
 ```
 
 ## Requirements
