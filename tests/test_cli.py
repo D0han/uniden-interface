@@ -1246,6 +1246,55 @@ class TestCLIErrors:
         mock_scanner.download_all_channels.assert_not_called()
         assert "Downloading" not in result.output
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_failure_preserves_existing_file(self, mock_connect: MagicMock) -> None:
+        """A mid-download failure must not truncate a backup already at the output path."""
+        from uniden_scanner.exceptions import ConnectionLostError
+
+        prior_content = "index,name\n1,PREVIOUS BACKUP\n"
+
+        def fail_midway(progress_callback: object = None) -> list:
+            if progress_callback is not None:
+                progress_callback(1, 500)  # type: ignore[operator]
+            raise ConnectionLostError("Connection to scanner lost")
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = fail_midway
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("out.csv", "w", encoding="utf-8") as f:
+                f.write(prior_content)
+            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+            with open("out.csv", encoding="utf-8") as f:
+                surviving_content = f.read()
+
+        assert surviving_content == prior_content
+        assert result.exit_code == 1
+        assert "Error:" in result.output
+        assert "Traceback" not in result.output
+        assert "Saved" not in result.output
+        assert "Downloading 1/500" in result.output
+        mock_scanner.export_channels_csv.assert_not_called()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_failure_leaves_no_partial_output(self, mock_connect: MagicMock) -> None:
+        """When the destination did not exist, a failed download leaves nothing usable."""
+        from uniden_scanner.exceptions import ConnectionLostError
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = ConnectionLostError("lost")
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+            leftover = os.path.getsize("out.csv") if os.path.exists("out.csv") else 0
+
+        assert result.exit_code == 1
+        assert leftover == 0
+
 
 class TestDownloadStdout:
     @patch("uniden_scanner.cli.Scanner.connect")
