@@ -1215,8 +1215,8 @@ class TestCLIErrors:
         with (
             runner.isolated_filesystem(),
             patch(
-                "builtins.open",
-                side_effect=[OSError("[Errno 28] No space left on device")],
+                "uniden_scanner.cli.tempfile.mkstemp",
+                side_effect=OSError("[Errno 28] No space left on device"),
             ),
         ):
             result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
@@ -1234,7 +1234,7 @@ class TestCLIErrors:
         with (
             runner.isolated_filesystem(),
             patch(
-                "builtins.open",
+                "uniden_scanner.cli.tempfile.mkstemp",
                 side_effect=PermissionError(13, "Permission denied"),
             ),
         ):
@@ -1294,6 +1294,45 @@ class TestCLIErrors:
 
         assert result.exit_code == 1
         assert leftover == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_does_not_follow_symlink_swapped_in_mid_download(
+        self, mock_connect: MagicMock
+    ) -> None:
+        """A symlink planted at the destination mid-download must not redirect the write."""
+        victim_content = "DO NOT OVERWRITE\n"
+
+        def swap_in_symlink(progress_callback: object = None) -> list:
+            if progress_callback is not None:
+                progress_callback(1, 500)  # type: ignore[operator]
+            # Stands in for a local attacker with write access to the destination directory,
+            # replacing the destination after the download has started.
+            os.unlink("out.csv")
+            os.symlink("victim.csv", "out.csv")
+            return []
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = swap_in_symlink
+        mock_scanner.export_channels_csv.return_value = "index,name\n"
+        mock_connect.return_value = mock_scanner
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("victim.csv", "w", encoding="utf-8") as f:
+                f.write(victim_content)
+            with open("out.csv", "w", encoding="utf-8") as f:
+                f.write("original\n")
+            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+            out_is_symlink = os.path.islink("out.csv")
+            with open("victim.csv", encoding="utf-8") as f:
+                victim_after = f.read()
+            with open("out.csv", encoding="utf-8") as f:
+                out_after = f.read()
+
+        assert result.exit_code == 0
+        assert victim_after == victim_content
+        assert not out_is_symlink
+        assert out_after == "index,name\n"
 
 
 class TestDownloadStdout:

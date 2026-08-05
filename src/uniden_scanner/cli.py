@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import decimal
 import os
+import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 import click
 
@@ -271,23 +272,43 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
         def progress(current: int, total: int) -> None:
             click.echo(f"\rDownloading {current}/{total}...", nl=False, err=is_stdout)
 
+        tmp_fd = -1
+        tmp_path = ""
         if not is_stdout:
-            # Probe writability before the 500-command download, using a mode that
-            # cannot truncate: a mid-download failure must not destroy an existing
-            # backup already at this path.
-            with open(output, "a", encoding="utf-8"):
-                pass
+            # Create the temp file in the destination's own directory before the 500-command
+            # download: it doubles as the writability probe (an unwritable destination fails
+            # here, not after the slow download) and gives os.replace() a same-filesystem
+            # source. os.replace() swaps the destination's directory entry instead of following
+            # it, so a symlink planted at `output` while the download runs cannot redirect the
+            # write — a plain open(output, "w") here would follow it.
+            tmp_fd, tmp_path = tempfile.mkstemp(
+                dir=os.path.dirname(output) or ".", prefix=".uniden-download-", suffix=".tmp"
+            )
 
-        channels = s.download_all_channels(progress_callback=progress)
-        click.echo(err=is_stdout)
-        text = s.export_channels_csv(channels) if fmt == "csv" else s.export_channels_json(channels)
+        try:
+            channels = s.download_all_channels(progress_callback=progress)
+            click.echo(err=is_stdout)
+            text = (
+                s.export_channels_csv(channels)
+                if fmt == "csv"
+                else s.export_channels_json(channels)
+            )
 
-        if is_stdout:
-            click.echo(text, nl=False)
-        else:
-            with open(output, "w", encoding="utf-8") as f:
-                f.write(text)
-            click.echo(f"Saved {len(channels)} channels to {output}")
+            if is_stdout:
+                click.echo(text, nl=False)
+            else:
+                with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
+                    tmp_fd = -1  # the wrapper owns the fd now
+                    f.write(text)
+                os.replace(tmp_path, output)
+                tmp_path = ""
+                click.echo(f"Saved {len(channels)} channels to {output}")
+        finally:
+            if tmp_fd != -1:
+                os.close(tmp_fd)
+            if tmp_path:
+                with suppress(OSError):
+                    os.unlink(tmp_path)
 
 
 @main.command()
