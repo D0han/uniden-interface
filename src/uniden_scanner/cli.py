@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import decimal
 import os
 import tempfile
 from collections.abc import Iterator
@@ -107,7 +106,10 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
     except UnidenError as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
-    except (OSError, ValueError, decimal.InvalidOperation) as e:
+    except BrokenPipeError:
+        click.echo("Error: Output pipe closed before all output was written.", err=True)
+        raise SystemExit(1) from None
+    except (OSError, ValueError) as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
 
@@ -322,16 +324,6 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
 @click.pass_context
 def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> None:
     """Upload channels from file (use '-' for stdin)."""
-    if input_file != "-":
-        if not os.path.exists(input_file):
-            raise click.BadParameter(
-                f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
-            )
-        if os.path.getsize(input_file) > MAX_IMPORT_FILE_BYTES:
-            raise click.BadParameter(
-                f"File '{input_file}' exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
-                param_hint="'INPUT_FILE'",
-            )
     with _handle_errors(ctx.obj["port"], ctx.obj):
         if input_file == "-":
             text = click.get_text_stream("stdin").read(MAX_IMPORT_FILE_BYTES + 1)
@@ -341,8 +333,17 @@ def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> N
                     param_hint="'INPUT_FILE'",
                 )
         else:
+            if not os.path.exists(input_file):
+                raise click.BadParameter(
+                    f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
+                )
             with open(input_file, encoding="utf-8") as f:
-                text = f.read()
+                text = f.read(MAX_IMPORT_FILE_BYTES + 1)
+            if len(text) > MAX_IMPORT_FILE_BYTES:
+                raise click.BadParameter(
+                    f"File '{input_file}' exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
+                    param_hint="'INPUT_FILE'",
+                )
         with _get_scanner(ctx) as s:
             if fmt == "csv":
                 channels = s.import_channels_csv(text)

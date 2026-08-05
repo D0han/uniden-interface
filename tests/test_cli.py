@@ -173,6 +173,49 @@ class TestCLI:
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
 
+    def test_upload_open_oserror_gives_clean_error(self) -> None:
+        """An OSError at open() time (file vanishes after the exists check) stays inside
+        _handle_errors: clean CLI error, not a raw traceback."""
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("ch.csv", "w", encoding="utf-8") as f:
+                f.write("index,name\n")
+            with patch("uniden_scanner.cli.open", side_effect=OSError(2, "No such file")):
+                result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        assert isinstance(result.exception, SystemExit)
+        assert result.output.startswith("Error:")
+        assert "Traceback" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_local_file_read_is_bounded(self, mock_connect: MagicMock) -> None:
+        """The local-file branch caps its read like the stdin branch does, so a file that
+        grows after the size check cannot be read unbounded."""
+        from uniden_scanner.cli import MAX_IMPORT_FILE_BYTES
+
+        read_sizes: list[int] = []
+
+        class GrowingFile:
+            def __enter__(self) -> GrowingFile:
+                return self
+
+            def __exit__(self, *exc: object) -> bool:
+                return False
+
+            def read(self, size: int = -1) -> str:
+                read_sizes.append(size)
+                return "x" * (MAX_IMPORT_FILE_BYTES + 1)
+
+        runner = CliRunner()
+        with runner.isolated_filesystem():
+            with open("ch.csv", "w", encoding="utf-8") as f:
+                f.write("index,name\n")
+            with patch("uniden_scanner.cli.open", return_value=GrowingFile()):
+                result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        assert read_sizes == [MAX_IMPORT_FILE_BYTES + 1]
+        assert result.exit_code != 0
+        assert "import limit" in result.output
+        mock_connect.assert_not_called()
+
     def test_upload_missing_path_is_click_usage_error(self) -> None:
         """A non-existent path still yields Click's BadParameter usage message."""
         runner = CliRunner()
@@ -714,6 +757,11 @@ class TestCloseCall:
     def test_close_call_invalid_bands(self) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "123"])
         assert result.exit_code != 0
+
+    def test_close_call_empty_bands_is_rejected(self) -> None:
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", ""])
+        assert result.exit_code != 0
+        assert "must be characters of 0 or 1" in result.output
 
     def test_close_call_bands_wrong_length_too_short(self) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "1010"])

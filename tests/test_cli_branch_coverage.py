@@ -5,7 +5,7 @@ For real wire-level coverage, see tests/test_cli_integration.py.
 Coverage targets (previously-uncovered cli.py branches; see cli.py for current
 line numbers, which drift as the file changes):
   - _parse_group_mask edge cases (empty string, all-zeros via service/custom groups)
-  - UnidenError handler / ValueError handler in _handle_errors
+  - UnidenError / ValueError / BrokenPipeError handlers in _handle_errors
   - squelch get and set
   - channel command (populated channel and empty channel)
   - download progress callback invocation
@@ -105,6 +105,19 @@ class TestErrorHandlers:
         result = CliRunner().invoke(main, [*_T, "volume"])
         assert result.exit_code == 1
         assert "Error:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_broken_pipe_message_omits_connection_hint(self, mock_connect: MagicMock) -> None:
+        """A broken stdout pipe (download - | head) reports the pipe, not the serial port."""
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = BrokenPipeError(32, "Broken pipe")
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "download", "-"])
+        assert result.exit_code == 1
+        assert "Output pipe closed" in result.output
+        assert "baudrate" not in result.output
+        assert "port:" not in result.output
 
 
 # ---------------------------------------------------------------------------
