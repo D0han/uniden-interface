@@ -7,6 +7,17 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [2.3.3] - 2026-08-05
+
+### Fixed
+- `download` now writes through a temporary file in the destination's directory and `os.replace()`s
+  it into place, instead of reopening the destination path after the download finishes. The
+  previous probe-then-write pair left a window spanning the entire 500-command download in which
+  the destination could be replaced with a symlink, redirecting the final write to another file;
+  `os.replace()` swaps the destination's directory entry rather than following it, so that window
+  is closed. An unwritable destination still fails before the download starts, and a failed
+  download now leaves no file behind at all. The written file has mode `0600`.
+
 ## [2.3.2] - 2026-08-05
 
 ### Fixed
