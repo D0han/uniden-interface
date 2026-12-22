@@ -8,6 +8,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -57,15 +58,43 @@ _PRIORITY_NAMES: dict[str, PriorityMode] = {
 _PRIORITY_DISPLAY: dict[PriorityMode, str] = {v: k for k, v in _PRIORITY_NAMES.items()}
 
 
-def _parse_group_mask(mask: str, expected_len: int = 10) -> list[bool]:
-    if not mask or not all(c in "01" for c in mask):
-        raise click.BadParameter("must be characters of 0 or 1 (e.g. '1111111111')")
-    if len(mask) != expected_len:
-        raise click.BadParameter(f"must be exactly {expected_len} characters, got {len(mask)}")
-    bits = [c == "1" for c in mask]
-    if not any(bits):
-        raise click.BadParameter("at least one group must be enabled")
-    return bits
+if TYPE_CHECKING:
+    # click.ParamType is only subscriptable at runtime on newer Click releases; the
+    # project floor is click>=8.0, so parametrise it for the type checker only.
+    _BitmaskBase = click.ParamType[list[bool]]
+else:
+    _BitmaskBase = click.ParamType
+
+
+class _BitmaskType(_BitmaskBase):
+    """A fixed-length 0/1 string, converted to list[bool] at parse time (exit 2 on error)."""
+
+    name = "bitmask"
+
+    def __init__(self, length: int, require_any: bool) -> None:
+        self.length = length
+        self.require_any = require_any
+
+    def convert(
+        self, value: Any, param: click.Parameter | None, ctx: click.Context | None
+    ) -> list[bool]:
+        text = str(value)
+        if not text or not all(c in "01" for c in text):
+            self.fail(f"must be characters of 0 or 1 (e.g. '{'1' * self.length}')", param, ctx)
+        if len(text) != self.length:
+            self.fail(f"must be exactly {self.length} characters, got {len(text)}", param, ctx)
+        bits = [c == "1" for c in text]
+        if self.require_any and not any(bits):
+            self.fail("at least one group must be enabled", param, ctx)
+        return bits
+
+
+_GROUP_MASK = _BitmaskType(10, require_any=True)
+_BANDS_MASK = _BitmaskType(5, require_any=False)
+
+
+def _bits_str(bits: list[bool]) -> str:
+    return "".join("1" if b else "0" for b in bits)
 
 
 def _format_groups(bits: list[bool]) -> str:
@@ -227,7 +256,7 @@ def status(ctx: click.Context, extended: bool) -> None:
         click.echo(f"Mode:        {_CLOSE_CALL_MODE_DISPLAY[cc.mode]}")
         click.echo(f"Alert beep:  {'on' if cc.alert_beep else 'off'}")
         click.echo(f"Alert light: {'on' if cc.alert_light else 'off'}")
-        click.echo(f"Bands:       {''.join('1' if b else '0' for b in cc.bands)}")
+        click.echo(f"Bands:       {_bits_str(cc.bands)}")
 
         # Groups
         click.echo()
@@ -573,38 +602,31 @@ _CLOSE_CALL_MODE_DISPLAY: dict[CloseCallMode, str] = {
 @click.option("--no-beep", "beep", flag_value=False, default=None, help="Disable alert beep")
 @click.option("--light", "light", flag_value=True, default=None, help="Enable alert light")
 @click.option("--no-light", "light", flag_value=False, default=None, help="Disable alert light")
-@click.option("--bands", default=None, help="Band enable string of 0/1 (e.g. '11111')")
+@click.option(
+    "--bands", type=_BANDS_MASK, default=None, help="Band enable string of 0/1 (e.g. '11111')"
+)
 @click.pass_context
 def close_call(
     ctx: click.Context,
     mode: str | None,
     beep: bool | None,
     light: bool | None,
-    bands: str | None,
+    bands: list[bool] | None,
 ) -> None:
     """Get or set Close Call settings."""
-    if bands is not None and (not bands or not all(c in "01" for c in bands)):
-        raise click.BadParameter(
-            "must be characters of 0 or 1 (e.g. '11111')", param_hint="--bands"
-        )
-    if bands is not None and len(bands) != 5:
-        raise click.BadParameter(
-            f"must be exactly 5 characters, got {len(bands)}", param_hint="--bands"
-        )
-
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mode is None and beep is None and light is None and bands is None:
             current = s.get_close_call()
             click.echo(f"Mode: {_CLOSE_CALL_MODE_DISPLAY[current.mode]}")
             click.echo(f"Alert beep: {'on' if current.alert_beep else 'off'}")
             click.echo(f"Alert light: {'on' if current.alert_light else 'off'}")
-            click.echo(f"Bands: {''.join('1' if b else '0' for b in current.bands)}")
+            click.echo(f"Bands: {_bits_str(current.bands)}")
         else:
             current = s.get_close_call()
             new_mode = _CLOSE_CALL_MODE_NAMES[mode] if mode is not None else current.mode
             new_beep = beep if beep is not None else current.alert_beep
             new_light = light if light is not None else current.alert_light
-            new_bands = [c == "1" for c in bands] if bands is not None else current.bands
+            new_bands = bands if bands is not None else current.bands
             s.set_close_call(
                 CloseCallSettings(
                     mode=new_mode,
@@ -618,48 +640,45 @@ def close_call(
 
 
 @main.command("channel-groups")
-@click.argument("mask", required=False)
+@click.argument("mask", required=False, type=_GROUP_MASK)
 @click.pass_context
-def channel_groups(ctx: click.Context, mask: str | None) -> None:
+def channel_groups(ctx: click.Context, mask: list[bool] | None) -> None:
     """Get or set channel group bitmask (10-char string, e.g. '1111111111')."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_channel_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
         else:
-            bits = _parse_group_mask(mask)
-            s.set_channel_group(ChannelGroup(groups=bits))
-            click.echo(f"Channel groups set to {mask}")
+            s.set_channel_group(ChannelGroup(groups=mask))
+            click.echo(f"Channel groups set to {_bits_str(mask)}")
 
 
 @main.command("service-groups")
-@click.argument("mask", required=False)
+@click.argument("mask", required=False, type=_GROUP_MASK)
 @click.pass_context
-def service_groups(ctx: click.Context, mask: str | None) -> None:
+def service_groups(ctx: click.Context, mask: list[bool] | None) -> None:
     """Get or set service search group bitmask (10-char string)."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_service_search_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
         else:
-            bits = _parse_group_mask(mask)
-            s.set_service_search_group(ServiceSearchGroup(groups=bits))
-            click.echo(f"Service groups set to {mask}")
+            s.set_service_search_group(ServiceSearchGroup(groups=mask))
+            click.echo(f"Service groups set to {_bits_str(mask)}")
 
 
 @main.command("custom-groups")
-@click.argument("mask", required=False)
+@click.argument("mask", required=False, type=_GROUP_MASK)
 @click.pass_context
-def custom_groups(ctx: click.Context, mask: str | None) -> None:
+def custom_groups(ctx: click.Context, mask: list[bool] | None) -> None:
     """Get or set custom search group bitmask (10-char string)."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if mask is None:
             current = s.get_custom_search_group()
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
         else:
-            bits = _parse_group_mask(mask)
-            s.set_custom_search_group(CustomSearchGroup(groups=bits))
-            click.echo(f"Custom groups set to {mask}")
+            s.set_custom_search_group(CustomSearchGroup(groups=mask))
+            click.echo(f"Custom groups set to {_bits_str(mask)}")
 
 
 @main.command("custom-search")

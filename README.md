@@ -399,7 +399,7 @@ uniden-scanner channel-groups
 uniden-scanner channel-groups 1111100000
 ```
 
-The mask is a 10-character string of `0` and `1`. At least one group must be enabled.
+The mask is a 10-character string of `0` and `1`. At least one group must be enabled. A malformed mask is rejected before connecting, with exit code 2.
 
 ### `service-groups [MASK]` — Get or set service search group bitmask
 

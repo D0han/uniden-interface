@@ -10,6 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from uniden_scanner.cli import main
+from uniden_scanner.exceptions import TransportError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
@@ -775,24 +776,45 @@ class TestCloseCall:
             )
         )
 
-    def test_close_call_invalid_bands(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_invalid_bands(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "123"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert "--bands" in result.output
 
-    def test_close_call_empty_bands_is_rejected(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_empty_bands_is_rejected(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", ""])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
         assert "must be characters of 0 or 1" in result.output
+        assert "--bands" in result.output
 
-    def test_close_call_bands_wrong_length_too_short(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_bands_wrong_length_too_short(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "1010"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
         assert "must be exactly 5 characters" in result.output
 
-    def test_close_call_bands_wrong_length_too_long(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_bands_wrong_length_too_long(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "101010"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
         assert "must be exactly 5 characters" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_close_call_all_zero_bands_allowed(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_close_call.return_value = CloseCallSettings()
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "00000"])
+        assert result.exit_code == 0
+        called = mock_scanner.set_close_call.call_args.args[0]
+        assert called.bands == [False] * 5
 
 
 class TestChannelGroups:
@@ -822,20 +844,34 @@ class TestChannelGroups:
         )
         mock_scanner.set_channel_group.assert_called_once_with(expected)
 
-    def test_channel_groups_invalid_mask(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_invalid_mask(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "channel-groups", "abc"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert "MASK" in result.output
 
-    def test_channel_groups_all_zero(self) -> None:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_groups_all_zero(self, mock_connect: MagicMock) -> None:
         result = CliRunner().invoke(main, [*_T, "channel-groups", "0000000000"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert "at least one group must be enabled" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_group_mask_rejected_when_scanner_unreachable(self, mock_connect: MagicMock) -> None:
+        mock_connect.side_effect = TransportError("no port")
+        result = CliRunner().invoke(main, [*_T, "channel-groups", "12"])
+        assert result.exit_code == 2
+        assert "must be characters of 0 or 1" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_channel_groups_mask_too_short(self, mock_connect: MagicMock) -> None:
         mock_connect.return_value = _make_mock_scanner()
 
         result = CliRunner().invoke(main, [*_T, "channel-groups", "101010"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
         assert "must be exactly 10 characters" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
@@ -843,7 +879,8 @@ class TestChannelGroups:
         mock_connect.return_value = _make_mock_scanner()
 
         result = CliRunner().invoke(main, [*_T, "channel-groups", "101010101010"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
         assert "must be exactly 10 characters" in result.output
 
 
