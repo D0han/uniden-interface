@@ -24,7 +24,7 @@ while iterating on one category of failure.
 
 ## Coverage and testing bar
 
-- Coverage sits at ~99% (currently 2042 statements, 1 intentional miss — a documented-unreachable
+- Coverage sits at ~99% (currently 2077 statements, 1 intentional miss — a documented-unreachable
   generation guard in `monitor.py`). Don't let a change drop this without a specific reason.
 - `make test` deselects hardware tests (`-m "not hardware"`). Hardware tests
   (`tests/test_hardware.py`) need a real scanner: set `SCANNER_URL` (e.g. `/dev/ttyACM0` or

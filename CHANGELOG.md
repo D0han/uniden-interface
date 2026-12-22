@@ -7,6 +7,31 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [3.0.0] - 2026-12-22
+
+Breaking cleanup release. Banked since rounds 3/4. No wire-protocol or device behaviour changes.
+See "Upgrading from 2.x to 3.0" in the README.
+
+### Changed (breaking)
+- `ScannerGroup` renamed to `ChannelGroup`, matching the SCG command's methods
+  (`get_channel_group`/`set_channel_group`), the `ScannerSnapshot.channel_group` field and the
+  `channel-groups` CLI command. No alias.
+- `CloseCallSettings.cc_override` renamed to `override`, consistent with the unprefixed
+  `alert_beep`/`alert_light`.
+- The package now installs a `logging.NullHandler` on the `uniden_scanner` logger. Library
+  warnings no longer reach stderr through `logging.lastResort` unless the application configures
+  logging. The CLI still prints them as `Warning:`/`Error:` lines.
+- `Scanner.on_connection_lost` is typed `Callable[[ConnectionLostError], None]`, which is what
+  it has always received. Callbacks accepting `TransportError` still type-check.
+- CLI: `channel` prints `Lockout`/`Priority` as `on`/`off` instead of `True`/`False`.
+- CLI: argument values are validated before connecting, and all usage errors exit 2:
+  group masks, `--bands`, MHz frequencies (25–512 MHz, non-zero for `lockout`), channel and
+  custom-search indexes, volume/squelch/contrast/charge-time levels, `--name`, `--ctcss-dcs`,
+  `custom-search` LOW > HIGH, and a directory passed to `upload`. Exit 1 now means an error found
+  while running (transport, scanner, local file I/O, invalid upload content). Mask errors name the
+  argument.
+- CLI: `lockout add/remove` and `custom-search` echo frequencies normalised to four decimals.
+
 ## [2.3.6] - 2026-12-22
 
 ### Fixed

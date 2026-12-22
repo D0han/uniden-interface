@@ -11,6 +11,7 @@ is also included for building your own scanner applications on top of the same p
 - [CLI Reference](#cli-reference)
 - [Remote & Virtual Serial Ports](#remote--virtual-serial-ports)
 - [Python Library](#python-library)
+- [Upgrading from 2.x to 3.0](#upgrading-from-2x-to-30)
 - [Development](#development)
 - [Requirements](#requirements)
 - [License](#license)
@@ -1152,6 +1153,39 @@ Beyond `channel_to_dict`/`channel_from_dict` and the lookup functions above, `__
 (`str`) exposes the installed package version, read from distribution metadata at import time.
 
 ---
+
+## Upgrading from 2.x to 3.0
+
+3.0 is a cleanup release: no wire-protocol or device behaviour changed. Check these places.
+
+**Python library**
+
+| 2.x | 3.0 |
+|-----|-----|
+| `ScannerGroup` (`uniden_scanner` / `uniden_scanner.models`) | `ChannelGroup`. `get_channel_group()`, `set_channel_group()` and `ScannerSnapshot.channel_group` are unchanged |
+| `CloseCallSettings.cc_override` / `CloseCallSettings(cc_override=...)` | `CloseCallSettings.override` / `CloseCallSettings(override=...)` |
+| `on_connection_lost: Callable[[TransportError], None]` | `Callable[[ConnectionLostError], None]`. Existing callbacks keep working |
+| Library warnings printed to stderr even without logging configured | Silent until you configure logging (see [Logging](#logging)) |
+
+There are no deprecation aliases. The old names fail at import time, and mypy flags them. A
+mechanical rename covers most code:
+
+    sed -i 's/\bScannerGroup\b/ChannelGroup/g; s/\bcc_override\b/override/g' your_files.py
+
+Check that each match really refers to this library before running it.
+
+**CLI**
+
+- `channel` prints `Lockout: on|off` and `Priority: on|off` (was `True`/`False`).
+- Malformed or out-of-range argument values (`volume 16`, `channel 0`, a bad group mask,
+  `lockout add 600`, `set-channel --name` with a comma, and so on) and `upload DIR` now exit
+  with code **2** before connecting (several were 1, some only after connecting). Exit code 1
+  is now reserved for errors found while running. See the exit-code rule under
+  [CLI Reference](#cli-reference).
+- `lockout add/remove` and `custom-search` echo the frequency normalised to four decimals
+  (`155.0000`).
+- A mask error names the argument (`Invalid value for '[MASK]'`; `--bands` errors name
+  `'--bands'`).
 
 ## Development
 
