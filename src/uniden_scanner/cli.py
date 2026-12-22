@@ -83,9 +83,10 @@ class _BitmaskType(_BitmaskBase):
 
     name = "bitmask"
 
-    def __init__(self, length: int, require_any: bool) -> None:
+    def __init__(self, length: int, require_any: bool, noun: str = "group") -> None:
         self.length = length
         self.require_any = require_any
+        self.noun = noun
 
     def convert(
         self, value: Any, param: click.Parameter | None, ctx: click.Context | None
@@ -97,12 +98,12 @@ class _BitmaskType(_BitmaskBase):
             self.fail(f"must be exactly {self.length} characters, got {len(text)}", param, ctx)
         bits = [c == "1" for c in text]
         if self.require_any and not any(bits):
-            self.fail("at least one group must be enabled", param, ctx)
+            self.fail(f"at least one {self.noun} must be enabled", param, ctx)
         return bits
 
 
 _GROUP_MASK = _BitmaskType(10, require_any=True)
-_BANDS_MASK = _BitmaskType(5, require_any=False)
+_BANDS_MASK = _BitmaskType(5, require_any=True, noun="band")
 
 _V = TypeVar("_V")
 

@@ -806,15 +806,25 @@ class TestCloseCall:
         assert "must be exactly 5 characters" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_close_call_all_zero_bands_allowed(self, mock_connect: MagicMock) -> None:
-        mock_scanner = _make_mock_scanner()
-        mock_scanner.get_close_call.return_value = CloseCallSettings()
-        mock_connect.return_value = mock_scanner
-
+    def test_close_call_all_zero_bands_rejected_before_connect(
+        self, mock_connect: MagicMock
+    ) -> None:
         result = CliRunner().invoke(main, [*_T, "close-call", "--bands", "00000"])
-        assert result.exit_code == 0
-        called = mock_scanner.set_close_call.call_args.args[0]
-        assert called.bands == [False] * 5
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert "--bands" in result.output
+        assert "at least one band must be enabled" in result.output
+
+    def test_close_call_all_zero_bands_matches_library_rule(self) -> None:
+        """The CLI rule must not drift from what set_close_call enforces on a real Scanner."""
+        from uniden_scanner.exceptions import ValidationError
+        from uniden_scanner.scanner import Scanner
+        from uniden_scanner.transport import MockTransport
+
+        transport = MockTransport()
+        transport.open()
+        with pytest.raises(ValidationError):
+            Scanner(transport).set_close_call(CloseCallSettings(bands=[False] * 5))
 
 
 class TestChannelGroups:
