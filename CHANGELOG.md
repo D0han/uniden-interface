@@ -9,7 +9,7 @@ file groups them by release and theme rather than reproducing every commit.
 
 ## [3.0.0] - 2026-12-22
 
-Breaking cleanup release. Banked since rounds 3/4. No wire-protocol or device behaviour changes.
+Breaking cleanup release. No wire-protocol or device behaviour changes.
 See "Upgrading from 2.x to 3.0" in the README.
 
 ### Changed (breaking)
@@ -25,7 +25,7 @@ See "Upgrading from 2.x to 3.0" in the README.
   it has always received. Callbacks accepting `TransportError` still type-check.
 - CLI: `channel` prints `Lockout`/`Priority` as `on`/`off` instead of `True`/`False`.
 - CLI: argument values are validated before connecting, and all usage errors exit 2:
-  group masks, `--bands`, MHz frequencies (25–512 MHz, non-zero for `lockout`), channel and
+  group masks, `--bands` (including an all-zero value), `--baudrate` (must be positive), MHz frequencies (25–512 MHz, non-zero for `lockout`), channel and
   custom-search indexes, volume/squelch/contrast/charge-time levels, `--name`, `--ctcss-dcs`,
   `custom-search` LOW > HIGH, and a directory passed to `upload`. Exit 1 now means an error found
   while running (transport, scanner, local file I/O, invalid upload content). Mask errors name the

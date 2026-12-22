@@ -107,11 +107,13 @@ uniden-scanner -p socket://192.168.1.10:54321 info
 ```
 
 **Exit codes:** `0` on success. `2` for usage errors, reported by Click before the CLI
-connects: a missing or malformed argument, or a value outside what the scanner accepts (for
-example `volume 16`, `channel 501`, a group mask that isn't ten `0`/`1` characters, or a
-frequency outside 25–512 MHz). `1` for errors found while the command runs: transport and
-scanner-reported errors, local file read/write failures, and invalid content in an `upload`
-file. The message, and for device errors a `Hint:` line, go to stderr.
+connects: a missing or malformed argument (including a nonexistent or directory `upload` input
+path, or a non-positive `--baudrate`), or a value outside what the scanner accepts (for example
+`volume 16`, `channel 501`, a group mask that isn't ten `0`/`1` characters, an all-zero
+`close-call --bands`, or a frequency outside 25–512 MHz). `1` for errors found while the command
+runs: transport and
+scanner-reported errors, local file read/write failures, and invalid content in an `upload` file.
+The message, and for device errors a `Hint:` line, go to stderr.
 
 ### `info` — Show model and firmware version
 
@@ -173,8 +175,8 @@ Custom groups:  [1=on, 2=on, ..., 10=on]
 ```
 
 `--extended` inserts a `=== Custom Search Ranges ===` section (10 lines, one per range)
-before `=== Global Lockout ===`. Note the Close Call `override` field (`CloseCallSettings.override`) is not shown by
-`status` — see the `close-call` command below.
+before `=== Global Lockout ===`. Note the Close Call `override` field
+(`CloseCallSettings.override`) is not shown by `status` — see the `close-call` command below.
 
 | Option | Description |
 |--------|-------------|
@@ -403,7 +405,8 @@ uniden-scanner channel-groups
 uniden-scanner channel-groups 1111100000
 ```
 
-The mask is a 10-character string of `0` and `1`. At least one group must be enabled. A malformed mask is rejected before connecting, with exit code 2.
+The mask is a 10-character string of `0` and `1`. At least one group must be
+enabled. A malformed mask is rejected before connecting, with exit code 2.
 
 ### `service-groups [MASK]` — Get or set service search group bitmask
 
