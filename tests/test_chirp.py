@@ -370,6 +370,44 @@ def test_chirp_huge_exponent_row_fails_fast():
     assert time.perf_counter() - start < 0.5
 
 
+def test_chirp_pmr446_6_25khz_raster_truncates_with_warning(caplog):
+    csv = _chirp_rows("446.006250", "446.018750", "446.031250")
+    with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
+        channels = import_chirp_csv(csv)
+    assert [ch.frequency.raw for ch in channels] == [4460062, 4460187, 4460312]
+    assert sum("truncated" in r.message for r in caplog.records) == 3
+
+
+def test_chirp_8_33khz_air_channel():
+    channels = import_chirp_csv(_chirp_rows("118.008330"))
+    assert channels[0].frequency.raw == 1180083
+
+
+def test_chirp_trailing_zero_precision_no_warning(caplog):
+    with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
+        channels = import_chirp_csv(_chirp_rows("146.520000"))
+    assert channels[0].frequency.raw == 1465200
+    assert not any("truncated" in r.message for r in caplog.records)
+
+
+def test_chirp_non_numeric_frequency_still_raises():
+    with pytest.raises(ValidationError, match="CHIRP row 1"):
+        import_chirp_csv(_chirp_rows("abc"))
+
+
+def test_chirp_oversized_precision_value_raises_cleanly():
+    with pytest.raises(ValidationError, match="CHIRP row 1"):
+        import_chirp_csv(_chirp_rows("1" * 1000 + ".00001"))
+
+
+def test_chirp_tiny_value_truncates_to_zero_and_is_skipped(caplog):
+    with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
+        channels = import_chirp_csv(_chirp_rows("0.00001"))
+    assert channels == []
+    assert any("truncated" in r.message for r in caplog.records)
+    assert any("out of BC125AT range" in r.message for r in caplog.records)
+
+
 def test_chirp_module_has_no_scanner_reach_through():
     """chirp.py must not import or reference scanner.py (scanner imports chirp, not the reverse)."""
     source = pathlib.Path(uniden_scanner.chirp.__file__).read_text()

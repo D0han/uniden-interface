@@ -6,6 +6,7 @@ import csv
 import decimal
 import io
 import logging
+from decimal import ROUND_DOWN, Decimal
 
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
 from uniden_scanner.exceptions import ValidationError
@@ -20,7 +21,31 @@ from uniden_scanner.validators import (
 
 _MODE_MAP = {"FM": Modulation.FM, "NFM": Modulation.NFM, "AM": Modulation.AM}
 
+_RESOLUTION_MHZ = Decimal("0.0001")  # 100 Hz, the scanner's wire resolution
+
 _log = logging.getLogger(__name__)
+
+
+def _parse_chirp_frequency(text: str, name: str) -> Frequency:
+    """Parse a CHIRP MHz value, truncating (with a warning) anything finer than 100 Hz.
+
+    CHIRP exports 6.25 kHz / 8.33 kHz raster channels (PMR446, airband) with up to six
+    decimals, which the scanner itself truncates to its 100 Hz resolution.
+    """
+    try:
+        d = Decimal(text)
+        q = d.quantize(_RESOLUTION_MHZ, rounding=ROUND_DOWN) if d.is_finite() else d
+    except decimal.DecimalException as exc:
+        raise ValidationError(f"Invalid frequency: {text!r}") from exc
+    if q != d:
+        _log.warning(
+            "Channel '%s': %s MHz truncated to %s MHz (scanner resolution is 100 Hz)",
+            name,
+            text,
+            q,
+        )
+        return Frequency.from_mhz(q)
+    return Frequency.from_mhz(text)
 
 
 def import_chirp_csv(csv_text: str) -> list[Channel]:
@@ -37,7 +62,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
         try:
             name = (row.get("Name") or "")[:16]
             validate_channel_name(name)
-            freq = Frequency.from_mhz(row["Frequency"])
+            freq = _parse_chirp_frequency(row["Frequency"], name)
             if not (FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW):
                 _log.warning(
                     "Skipping '%s' (%s MHz) — out of BC125AT range",
