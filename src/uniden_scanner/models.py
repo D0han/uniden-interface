@@ -258,7 +258,7 @@ class CloseCallSettings:
     alert_beep: bool = False
     alert_light: bool = False
     bands: list[bool] = field(default_factory=lambda: [True] * 5)
-    cc_override: bool = False
+    override: bool = False
 
     def to_wire_params(self) -> list[str]:
         return [
@@ -266,7 +266,7 @@ class CloseCallSettings:
             "1" if self.alert_beep else "0",
             "1" if self.alert_light else "0",
             _format_bitmask(self.bands),
-            "1" if self.cc_override else "0",
+            "1" if self.override else "0",
         ]
 
     @classmethod
@@ -279,7 +279,7 @@ class CloseCallSettings:
                 alert_beep=fields[1] == "1",
                 alert_light=fields[2] == "1",
                 bands=_parse_bitmask(fields[3], length=5),
-                cc_override=fields[4] == "1" if len(fields) > 4 else False,
+                override=fields[4] == "1" if len(fields) > 4 else False,
             )
         except (ValueError, IndexError) as exc:
             raise CommandError(f"Malformed CLC response: {fields!r}") from exc

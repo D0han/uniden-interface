@@ -169,7 +169,7 @@ Custom groups:  [1=on, 2=on, ..., 10=on]
 ```
 
 `--extended` inserts a `=== Custom Search Ranges ===` section (10 lines, one per range)
-before `=== Global Lockout ===`. Note `close-call`'s `cc_override` field is not shown by
+before `=== Global Lockout ===`. Note the Close Call `override` field (`CloseCallSettings.override`) is not shown by
 `status` — see the `close-call` command below.
 
 | Option | Description |
@@ -388,9 +388,9 @@ uniden-scanner close-call --bands 11111
 | `--light / --no-light` | Enable or disable alert light |
 | `--bands` | 5-char bitmask (e.g. `11111`) |
 
-There is no `--override` flag for `cc_override` (the device-side Close Call override bit) —
-the CLI always preserves its current value when writing other fields. Set it via the Python
-library (`CloseCallSettings(cc_override=...)`) if needed.
+There is no `--override` flag for `CloseCallSettings.override` (the device-side Close Call
+override bit). The CLI always preserves its current value when writing other fields. Set it
+through the Python library (`CloseCallSettings(override=...)`) if needed.
 
 ### `channel-groups [MASK]` — Get or set channel group bitmask
 
@@ -1072,7 +1072,7 @@ Most `get_*`/`set_*` methods above exchange one of these dataclasses. All are re
 | `alert_beep` | `bool` | `False` | |
 | `alert_light` | `bool` | `False` | |
 | `bands` | `list[bool]` | 5 × `True` | Band enable flags |
-| `cc_override` | `bool` | `False` | Device-side override bit; no CLI flag (see [`close-call`](#close-call-options--get-or-set-close-call-settings) above) |
+| `override` | `bool` | `False` | Device-side override bit; no CLI flag (see [`close-call`](#close-call-options--get-or-set-close-call-settings) above) |
 
 `SearchSettings` — `get_search_settings()`/`set_search_settings()`:
 

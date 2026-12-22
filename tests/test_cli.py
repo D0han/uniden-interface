@@ -701,7 +701,7 @@ class TestCloseCall:
             alert_beep=False,
             alert_light=False,
             bands=[True] * 5,
-            cc_override=True,
+            override=True,
         )
         mock_connect.return_value = mock_scanner
 
@@ -709,7 +709,7 @@ class TestCloseCall:
         assert result.exit_code == 0
         called_settings = mock_scanner.set_close_call.call_args[0][0]
         assert called_settings.mode == CloseCallMode.PRIORITY
-        assert called_settings.cc_override is True
+        assert called_settings.override is True
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_close_call_set_bands(self, mock_connect: MagicMock) -> None:
@@ -735,7 +735,7 @@ class TestCloseCall:
             alert_beep=False,
             alert_light=True,
             bands=[True] * 5,
-            cc_override=False,
+            override=False,
         )
         mock_connect.return_value = mock_scanner
 
@@ -747,7 +747,7 @@ class TestCloseCall:
                 alert_beep=True,
                 alert_light=False,
                 bands=[True] * 5,
-                cc_override=False,
+                override=False,
             )
         )
 
@@ -759,7 +759,7 @@ class TestCloseCall:
             alert_beep=True,
             alert_light=False,
             bands=[True] * 5,
-            cc_override=False,
+            override=False,
         )
         mock_connect.return_value = mock_scanner
 
@@ -771,7 +771,7 @@ class TestCloseCall:
                 alert_beep=False,
                 alert_light=True,
                 bands=[True] * 5,
-                cc_override=False,
+                override=False,
             )
         )
 

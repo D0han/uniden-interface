@@ -313,6 +313,11 @@ class TestCustomSearchGroup:
 
 
 class TestCloseCallSettings:
+    def test_override_field_name(self) -> None:
+        s = CloseCallSettings(override=True)
+        assert s.to_wire_params()[4] == "1"
+        assert not hasattr(s, "cc_override")
+
     def test_roundtrip(self) -> None:
         original = CloseCallSettings(
             mode=CloseCallMode.PRIORITY,
@@ -327,25 +332,25 @@ class TestCloseCallSettings:
         assert restored.alert_beep == original.alert_beep
         assert restored.alert_light == original.alert_light
         assert restored.bands == original.bands
-        assert restored.cc_override == original.cc_override
+        assert restored.override == original.override
 
-    def test_cc_override_roundtrip(self) -> None:
+    def test_override_roundtrip(self) -> None:
         original = CloseCallSettings(
             mode=CloseCallMode.OFF,
             alert_beep=False,
             alert_light=True,
             bands=[True, True, True, True, True],
-            cc_override=True,
+            override=True,
         )
         fields = original.to_wire_params()
         assert fields[-1] == "1"
         restored = CloseCallSettings.from_wire_fields(fields)
-        assert restored.cc_override is True
+        assert restored.override is True
 
-    def test_from_wire_without_cc_override(self) -> None:
+    def test_from_wire_without_override(self) -> None:
         fields = ["1", "0", "0", "11111"]
         settings = CloseCallSettings.from_wire_fields(fields)
-        assert settings.cc_override is False
+        assert settings.override is False
 
     def test_from_wire_fields_too_short_raises_command_error(self) -> None:
         with pytest.raises(CommandError):

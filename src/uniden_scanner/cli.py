@@ -611,7 +611,7 @@ def close_call(
                     alert_beep=new_beep,
                     alert_light=new_light,
                     bands=new_bands,
-                    cc_override=current.cc_override,
+                    override=current.override,
                 )
             )
             click.echo("Close call settings updated")

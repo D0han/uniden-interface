@@ -463,7 +463,7 @@ class TestHardwareProgramSettings:
                 alert_beep=not original.alert_beep,
                 alert_light=not original.alert_light,
                 bands=original.bands,
-                cc_override=original.cc_override,
+                override=original.override,
             )
             hw_scanner.set_close_call(new_settings)
             read_back = hw_scanner.get_close_call()
