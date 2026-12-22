@@ -131,3 +131,18 @@ def lock_probe() -> Callable[..., bool]:
         return result.get("acquired", False)
 
     return _probe
+
+
+@pytest.fixture(autouse=True)
+def _monitor_thread_leak_guard() -> Iterator[None]:
+    """Fail the test that leaks a uniden-monitor thread, not a later victim."""
+    before = {t for t in threading.enumerate() if t.name == "uniden-monitor"}
+    yield
+    survivors = []
+    for t in threading.enumerate():
+        if t.name == "uniden-monitor" and t not in before:
+            t.join(timeout=2.0)
+            if t.is_alive():
+                survivors.append(t)
+    if survivors:
+        pytest.fail(f"{len(survivors)} uniden-monitor thread(s) leaked by this test", pytrace=False)

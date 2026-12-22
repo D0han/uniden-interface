@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -1636,6 +1637,7 @@ class TestStopStartRace:
 
         racer_started = threading.Event()
         racer_returned = threading.Event()
+        racer_threads: list[threading.Thread] = []
 
         def racer() -> None:
             racer_started.set()
@@ -1644,6 +1646,7 @@ class TestStopStartRace:
 
         def on_first_set() -> None:
             t = threading.Thread(target=racer)
+            racer_threads.append(t)
             t.start()
             assert racer_started.wait(timeout=1.0)
             # Bounded grace period, not a wait for start() to complete: start()
@@ -1663,6 +1666,9 @@ class TestStopStartRace:
 
         assert not any("did not stop" in rec.message for rec in caplog.records)
         assert monitor.is_running == (monitor._thread is not None and monitor._thread.is_alive())
+        # The racer's start() may not have run yet; let it finish before the final stop().
+        for t in racer_threads:
+            t.join(timeout=5.0)
         monitor.stop()
 
     def test_start_stop_stress_never_logs_did_not_stop(
@@ -1780,6 +1786,7 @@ class TestOnMonitorStopped:
         monitor.start()
         assert wait_until(lambda: not monitor.is_running, timeout=2.0)
 
+        monitor.stop()  # joins the self-terminated thread, so the callback has run
         callback.assert_called_once()
         reason = callback.call_args[0][0]
         assert isinstance(reason, ConnectionLostError)
@@ -1830,6 +1837,7 @@ class TestOnMonitorStopped:
         monitor.start()
         assert wait_until(lambda: not monitor.is_running, timeout=2.0)
 
+        monitor.stop()  # joins the self-terminated thread, so the callback has run
         callback.assert_called_once()
         reason = callback.call_args[0][0]
         assert isinstance(reason, ConnectionLostError)
@@ -1960,6 +1968,7 @@ class TestConsecutiveErrorCap:
             monitor.start()
             assert wait_until(lambda: not monitor.is_running, timeout=2.0)
 
+        monitor.stop()  # joins the self-terminated thread, so the callback has run
         callback.assert_called_once()
         reason = callback.call_args[0][0]
         assert isinstance(reason, CommandError)
@@ -1996,8 +2005,20 @@ class TestConsecutiveErrorCap:
 
 class TestMonitorBranchCoverage:
     def test_start_while_already_running_is_idempotent(
-        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+        self,
+        mock_transport: MockTransport,
+        wait_until: Callable[..., bool],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        created: list[threading.Thread] = []
+        real_thread = threading.Thread
+
+        def counting_thread(*args: Any, **kwargs: Any) -> threading.Thread:
+            t = real_thread(*args, **kwargs)
+            created.append(t)
+            return t
+
+        monkeypatch.setattr("uniden_scanner.monitor.threading.Thread", counting_thread)
         mock_transport.open()
         scanner = Scanner(mock_transport)
         for _ in range(50):
@@ -2013,8 +2034,7 @@ class TestMonitorBranchCoverage:
 
             assert result is False
             assert monitor._thread is first_thread
-            monitor_threads = [t for t in threading.enumerate() if t.name == "uniden-monitor"]
-            assert len(monitor_threads) == 1
+            assert len(created) == 1
         finally:
             monitor.stop()
 
