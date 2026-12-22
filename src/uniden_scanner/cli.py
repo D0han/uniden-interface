@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import tempfile
@@ -115,6 +116,16 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
         raise SystemExit(1) from None
 
 
+class _CliWarningHandler(logging.Handler):
+    """Print library warnings as one-line "Warning:" messages, without tracebacks."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        msg = record.getMessage()
+        if record.exc_info and record.exc_info[1] is not None:
+            msg = f"{msg}: {record.exc_info[1]}"
+        click.echo(f"Warning: {msg}", err=True)  # resolves sys.stderr at emit time
+
+
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option(
     "--port", "-p", default="/dev/ttyACM0", help="Serial port or URL (e.g. socket://host:port)"
@@ -123,6 +134,10 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
 @click.pass_context
 def main(ctx: click.Context, port: str, baudrate: int | None) -> None:
     """Uniden BC125AT/UBC125XLT scanner control."""
+    handler = _CliWarningHandler(logging.WARNING)
+    lib_logger = logging.getLogger("uniden_scanner")
+    lib_logger.addHandler(handler)
+    ctx.call_on_close(lambda: lib_logger.removeHandler(handler))
     ctx.ensure_object(dict)
     ctx.obj["port"] = port
     ctx.obj["baudrate"] = baudrate

@@ -1535,6 +1535,59 @@ class TestUploadJsonOverflow:
         assert "Traceback" not in result.output
 
 
+class TestCliWarningHandler:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_connection_lost_mid_download_prints_no_traceback(
+        self, mock_connect: MagicMock
+    ) -> None:
+        from uniden_scanner.exceptions import ConnectionLostError
+        from uniden_scanner.scanner import Scanner
+        from uniden_scanner.transport import MockTransport
+
+        transport = MockTransport()
+        transport.open()
+        transport.queue_response("PRG,OK")
+        transport.queue_response("CIN,1,,00000000,AUTO,0,2,0,0")
+        transport.queue_response("CIN,2,,00000000,AUTO,0,2,0,0")
+        transport.queue_error(ConnectionLostError("socket disconnected"))
+        transport.queue_error(ConnectionLostError("socket disconnected"))
+        mock_connect.return_value = Scanner(transport)
+
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "download", "-"])
+        assert result.exit_code == 1
+        assert "Traceback" not in result.output
+        assert "Warning: Failed to exit program mode on close" in result.output
+        assert "Error:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_import_warning_reaches_cli_stderr(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.channels_io import import_channels_csv
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.side_effect = import_channels_csv
+        mock_connect.return_value = mock_scanner
+        csv_data = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,A,155.3125,1553125,FM,0,2,False,False\n"
+            "1,B,155.3125,1553125,FM,0,2,False,False\n"
+        )
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input=csv_data)
+        assert "Warning: CSV row" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_cli_log_handler_removed_after_invoke(self, mock_connect: MagicMock) -> None:
+        import logging
+
+        from uniden_scanner.cli import _CliWarningHandler
+
+        mock_connect.return_value = _make_mock_scanner()
+        CliRunner().invoke(main, [*_T, "info"])
+        handlers = logging.getLogger("uniden_scanner").handlers
+        assert not any(isinstance(h, _CliWarningHandler) for h in handlers)
+
+
 class TestAutoDetect:
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_auto_detect_not_called_with_explicit_baudrate(self, mock_connect: MagicMock) -> None:
