@@ -9,7 +9,6 @@ Wire format uses integer codes:
 from __future__ import annotations
 
 import decimal
-import re
 from decimal import Decimal
 
 # Special codes
@@ -233,7 +232,9 @@ def _ctcss_display_to_wire(raw: str) -> int:
     Accepts integers ("100"), one decimal place ("100.0") and a case-insensitive "Hz"
     suffix. Never rounds: "67.05" is rejected rather than treated as 67.0.
     """
-    text = re.sub(r"\s*hz\s*$", "", raw.strip(), flags=re.IGNORECASE)
+    text = raw.strip()
+    if text[-2:].lower() == "hz":
+        text = text[:-2].rstrip()
     try:
         d = Decimal(text)
         if not d.is_finite() or d.adjusted() > _MAX_CTCSS_ADJUSTED_EXPONENT:

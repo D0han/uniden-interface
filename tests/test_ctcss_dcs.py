@@ -1,5 +1,7 @@
 """Tests for the CTCSS/DCS code table."""
 
+import time
+
 import pytest
 
 from uniden_scanner.ctcss_dcs import (
@@ -202,3 +204,22 @@ class TestCtcssDisplayLeniency:
             "1,Test,155.3125,1553125,FM,CTCSS 100,2,False,False\n"
         )
         assert import_channels_csv(csv_text)[0].ctcss_dcs == 76
+
+
+class TestHzSuffix:
+    @pytest.mark.parametrize(
+        "text", ["CTCSS 110.9", "CTCSS 110.9HZ", "CTCSS 110.9 hz", "CTCSS 110.9 Hz "]
+    )
+    def test_accepted_forms(self, text: str) -> None:
+        assert display_to_wire_code(text) == 79
+
+    @pytest.mark.parametrize("text", ["CTCSS 110.9Hzhz", "CTCSS hz", "CTCSS 110.9 H z"])
+    def test_rejected_forms(self, text: str) -> None:
+        with pytest.raises(ValueError):
+            display_to_wire_code(text)
+
+    def test_long_internal_whitespace_is_linear(self) -> None:
+        start = time.perf_counter()
+        with pytest.raises(ValueError):
+            display_to_wire_code("CTCSS 1" + " " * 50_000 + "1")
+        assert time.perf_counter() - start < 1.0
