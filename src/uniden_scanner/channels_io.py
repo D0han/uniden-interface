@@ -205,7 +205,7 @@ def import_channels_json(json_text: str) -> list[Channel]:
             validate_ctcss_dcs(ch.ctcss_dcs)
             if not ch.is_empty:
                 validate_frequency_range(ch.frequency.raw)
-        except (KeyError, TypeError, ValueError, ValidationError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError, ValidationError) as exc:
             raise ValidationError(f"JSON entry {i}: {exc}") from exc
         if ch.index in seen_indices:
             _log.warning("JSON entry %d: duplicate channel index %d", i, ch.index)

@@ -1516,6 +1516,25 @@ class TestUploadByteCap:
         assert [c.name for c in channels] == ["Test"]
 
 
+class TestUploadJsonOverflow:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_json_overflow_is_clean_error(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.channels_io import import_channels_json
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_json.side_effect = import_channels_json
+        mock_connect.return_value = mock_scanner
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            [*_T, "upload", "-f", "json", "-"],
+            input='[{"index": 1, "name": "T", "frequency_raw": 1e999}]',
+        )
+        assert result.exit_code == 1
+        assert "Error: JSON entry 1" in result.output
+        assert "Traceback" not in result.output
+
+
 class TestAutoDetect:
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_auto_detect_not_called_with_explicit_baudrate(self, mock_connect: MagicMock) -> None:

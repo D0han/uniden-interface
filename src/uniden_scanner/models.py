@@ -383,6 +383,25 @@ def _as_bool(v: Any) -> bool:
     return bool(v)
 
 
+def _as_int(v: object, field: str) -> int:
+    """Coerce a JSON value to int without silent truncation.
+
+    Accepts ints, integral floats and numeric strings; rejects bools, fractional or
+    non-finite floats, and anything else.
+    """
+    if isinstance(v, bool):
+        raise TypeError(f"{field} must be an integer, got bool")
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float):
+        if v.is_integer():
+            return int(v)
+        raise TypeError(f"{field} must be an integer, got {v!r}")
+    if isinstance(v, str):
+        return int(v)
+    raise TypeError(f"{field} must be an integer, got {type(v).__name__}")
+
+
 def channel_from_dict(d: dict[str, Any]) -> Channel:
     """Create a Channel from a dict (as produced by channel_to_dict).
 
@@ -391,12 +410,12 @@ def channel_from_dict(d: dict[str, Any]) -> Channel:
     of surfacing as a raw TypeError deep inside upload-time validation.
     """
     return Channel(
-        index=int(d["index"]),
+        index=_as_int(d["index"], "index"),
         name=d.get("name", ""),
-        frequency=Frequency(raw=int(d["frequency_raw"])),
+        frequency=Frequency(raw=_as_int(d["frequency_raw"], "frequency_raw")),
         modulation=Modulation(d.get("modulation", "AUTO")),
-        ctcss_dcs=int(d.get("ctcss_dcs", 0)),
-        delay=Delay(int(d.get("delay", 2))),
+        ctcss_dcs=_as_int(d.get("ctcss_dcs", 0), "ctcss_dcs"),
+        delay=Delay(_as_int(d.get("delay", 2), "delay")),
         lockout=_as_bool(d.get("lockout", False)),
         priority=_as_bool(d.get("priority", False)),
     )

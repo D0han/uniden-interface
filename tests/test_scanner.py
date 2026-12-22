@@ -2127,6 +2127,37 @@ class TestImportExport:
             scanner.import_channels_json(json_text)
         assert mock_transport.get_sent() == []
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            '"index": 3.9',
+            '"frequency_raw": 1553125.9',
+            '"index": true',
+            '"frequency_raw": 1e999',
+            '"delay": 2.7',
+            '"ctcss_dcs": 1e999',
+        ],
+    )
+    def test_json_import_rejects_non_integral_numbers_and_bools(
+        self, scanner: Scanner, mock_transport: MockTransport, overrides: str
+    ) -> None:
+        fields = {"index": "1", "frequency_raw": "1553125", "ctcss_dcs": "0", "delay": "2"}
+        key, value = (part.strip() for part in overrides.split(":"))
+        fields[key.strip('"')] = value
+        body = ", ".join(f'"{k}": {v}' for k, v in fields.items())
+        with pytest.raises(ValidationError, match="JSON entry 1"):
+            scanner.import_channels_json(f'[{{"name": "Test", {body}}}]')
+        assert mock_transport.get_sent() == []
+
+    def test_json_import_accepts_integral_floats(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = scanner.import_channels_json(
+            '[{"index": 3.0, "name": "Test", "frequency_raw": 1553125.0}]'
+        )
+        assert channels[0].index == 3
+        assert channels[0].frequency.raw == 1553125
+
     def test_json_import_rejects_malformed_json(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
