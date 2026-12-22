@@ -552,6 +552,7 @@ class Scanner:
             try:  # layer 3: bare UnicodeDecodeError -> CommandError
                 decoded = raw.decode("ascii")
             except UnicodeDecodeError as exc:
+                self._protocol.mark_drain()  # layer 3: non-ASCII frame, drain before next call
                 raise CommandError(f"Non-ASCII send_raw response: {raw!r}") from exc
             stripped = decoded.strip()
             if contains_control_chars(stripped):

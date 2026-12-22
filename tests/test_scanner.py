@@ -2791,6 +2791,14 @@ class TestRawAccessValidation:
         with pytest.raises(CommandError, match="Non-ASCII"):
             scanner.send_raw("MDL\r")
 
+    def test_send_raw_non_ascii_reply_flags_drain(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_raw(b"MDL,\xffBC\r")
+        with pytest.raises(CommandError, match="Non-ASCII"):
+            scanner.send_raw("MDL\r")
+        assert scanner._protocol._needs_drain is True
+
     def test_send_raw_control_char_response_raises_command_error_and_marks_drain(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
