@@ -17,6 +17,9 @@ line numbers, which drift as the file changes):
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -120,6 +123,43 @@ class TestErrorHandlers:
         assert "Output pipe closed" in result.output
         assert "baudrate" not in result.output
         assert "port:" not in result.output
+
+    def test_silence_stdout_redirects_fd(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from uniden_scanner.cli import _silence_stdout
+
+        target = tmp_path / "o"
+        with open(target, "w") as fh:
+            monkeypatch.setattr(sys, "stdout", fh)
+            saved_fd = os.dup(fh.fileno())
+            try:
+                _silence_stdout()
+                fh.write("hello")
+                fh.flush()
+            finally:
+                os.dup2(saved_fd, fh.fileno())
+                os.close(saved_fd)
+        assert target.read_text() == ""
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipe semantics")
+    def test_broken_pipe_exit_code_is_1(self) -> None:
+        script = (
+            "import click\n"
+            "from uniden_scanner.cli import _handle_errors\n"
+            "with _handle_errors('p', {}):\n"
+            "    for i in range(200000):\n"
+            "        click.echo('line %d' % i)\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        assert proc.stdout is not None
+        proc.stdout.read(10)
+        proc.stdout.close()
+        _, stderr = proc.communicate(timeout=30)
+        assert proc.returncode == 1
+        assert b"Exception ignored" not in stderr
 
 
 # ---------------------------------------------------------------------------

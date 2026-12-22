@@ -79,6 +79,17 @@ def _conn_info(port: str, ctx_obj: dict[str, object]) -> str:
     return f"port: {port}"
 
 
+def _silence_stdout() -> None:
+    """Point fd 1 at devnull so interpreter-shutdown flush cannot re-raise EPIPE (exit 120)."""
+    with suppress(OSError, ValueError):  # io.UnsupportedOperation under CliRunner
+        fd = sys.stdout.fileno()
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, fd)
+        finally:
+            os.close(devnull)
+
+
 @contextmanager
 def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
     try:
@@ -110,6 +121,7 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
         raise SystemExit(1) from None
     except BrokenPipeError:
         click.echo("Error: Output pipe closed before all output was written.", err=True)
+        _silence_stdout()
         raise SystemExit(1) from None
     except (OSError, ValueError) as e:
         click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
