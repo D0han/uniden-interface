@@ -249,7 +249,13 @@ class _CliWarningHandler(logging.Handler):
 @click.option(
     "--port", "-p", default="/dev/ttyACM0", help="Serial port or URL (e.g. socket://host:port)"
 )
-@click.option("--baudrate", "-b", default=None, type=int, help="Baud rate (auto-detect if omitted)")
+@click.option(
+    "--baudrate",
+    "-b",
+    default=None,
+    type=click.IntRange(min=1),
+    help="Baud rate (auto-detect if omitted)",
+)
 @click.pass_context
 def main(ctx: click.Context, port: str, baudrate: int | None) -> None:
     """Uniden BC125AT/UBC125XLT scanner control."""

@@ -1838,6 +1838,18 @@ class TestAutoDetect:
         assert result.exit_code == 0
         mock_connect.assert_called_once_with("/dev/test", 9600)
 
+    @pytest.mark.parametrize("value", ["-5", "0", "abc"])
+    @patch("uniden_scanner.cli.Scanner.auto_connect")
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_invalid_baudrate_exits_2_before_connecting(
+        self, mock_connect: MagicMock, mock_auto: MagicMock, value: str
+    ) -> None:
+        result = CliRunner().invoke(main, ["-p", "/dev/test", f"--baudrate={value}", "info"])
+        assert result.exit_code == 2
+        assert "baudrate" in result.output
+        mock_connect.assert_not_called()
+        mock_auto.assert_not_called()
+
     @patch("uniden_scanner.cli.Scanner.auto_connect")
     def test_auto_detect_called_without_baudrate(self, mock_auto_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
