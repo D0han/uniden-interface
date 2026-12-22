@@ -483,6 +483,10 @@ def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> N
                 raise click.BadParameter(
                     f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
                 )
+            if os.path.isdir(input_file):
+                raise click.BadParameter(
+                    f"'{input_file}' is a directory.", param_hint="'INPUT_FILE'"
+                )
             try:
                 with open(input_file, "rb") as f:
                     data = f.read(MAX_IMPORT_FILE_BYTES + 1)

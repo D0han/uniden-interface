@@ -168,8 +168,8 @@ class TestCLI:
         monkeypatch.chdir(tmp_path)
         os.mkdir("a_directory")
         result = runner.invoke(main, [*_T, "upload", "a_directory"])
-        assert result.exit_code == 1
-        assert result.output.startswith("Error:")
+        assert result.exit_code == 2
+        assert "is a directory" in result.output
         assert "Traceback" not in result.output
         assert "port:" not in result.output
 
