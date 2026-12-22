@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import csv
 import decimal
-import io
 import logging
 from decimal import ROUND_DOWN, Decimal
 
+from uniden_scanner.channels_io import iter_csv_rows
 from uniden_scanner.ctcss_dcs import ctcss_freq_to_wire, dcs_code_to_wire
 from uniden_scanner.exceptions import ValidationError
 from uniden_scanner.models import Channel, Delay, Frequency, Modulation
@@ -52,10 +51,9 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
     """Import channels from a CHIRP CSV export."""
     if len(csv_text) > MAX_IMPORT_TEXT_LEN:
         raise ValidationError(f"CHIRP import rejected: input exceeds {MAX_IMPORT_TEXT_LEN} bytes")
-    reader = csv.DictReader(io.StringIO(csv_text))
     channels: list[Channel] = []
     skipped = 0
-    for i, row in enumerate(reader, start=1):
+    for i, row in iter_csv_rows(csv_text, "CHIRP"):
         if len(channels) >= MAX_CHANNELS:
             _log.warning("CHIRP import: truncated to %d channels (max)", MAX_CHANNELS)
             break

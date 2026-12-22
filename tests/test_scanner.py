@@ -1931,6 +1931,25 @@ class TestImportExport:
         channels = scanner.import_channels_csv(csv_text)
         assert channels[0].name == "'Note"
 
+    _CSV_HDR = (
+        "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+    )
+
+    def test_csv_import_accepts_bare_cr_line_endings(self, scanner: Scanner) -> None:
+        text = (self._CSV_HDR + "1,Test,155.3125,1553125,FM,0,2,False,False\n").replace("\n", "\r")
+        channels = scanner.import_channels_csv(text)
+        assert [c.name for c in channels] == ["Test"]
+
+    def test_csv_import_strips_utf8_bom(self, scanner: Scanner) -> None:
+        text = "\ufeff" + self._CSV_HDR + "1,Test,155.3125,1553125,FM,0,2,False,False\n"
+        channels = scanner.import_channels_csv(text)
+        assert [(c.index, c.name) for c in channels] == [(1, "Test")]
+
+    def test_csv_import_oversize_field_raises_validation_error(self, scanner: Scanner) -> None:
+        text = self._CSV_HDR + '1,"' + "x" * 140_000 + '",155.3125,1553125,FM,0,2,False,False\n'
+        with pytest.raises(ValidationError, match="line"):
+            scanner.import_channels_csv(text)
+
     def test_csv_import_empty_optional_fields(self, scanner: Scanner) -> None:
         csv_text = (
             "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"

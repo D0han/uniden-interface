@@ -11,6 +11,7 @@ import decimal
 import io
 import json
 import logging
+from collections.abc import Iterator
 
 from uniden_scanner.ctcss_dcs import display_to_wire_code
 from uniden_scanner.exceptions import ValidationError
@@ -113,6 +114,18 @@ def _parse_csv_frequency(row: dict[str, str]) -> Frequency:
     return Frequency(raw=raw_int)
 
 
+def iter_csv_rows(csv_text: str, label: str) -> Iterator[tuple[int, dict[str, str]]]:
+    """Yield ``(row_number, row)`` from CSV text, wrapping ``csv.Error`` as ValidationError.
+
+    Strips a leading UTF-8 BOM and accepts LF, CRLF or bare-CR line endings.
+    """
+    reader = csv.DictReader(io.StringIO(csv_text.removeprefix("\ufeff"), newline=None))
+    try:
+        yield from enumerate(reader, start=1)
+    except csv.Error as exc:
+        raise ValidationError(f"{label} line {reader.line_num}: {exc}") from exc
+
+
 def import_channels_csv(csv_text: str) -> list[Channel]:
     """Import channels from CSV string.
 
@@ -124,10 +137,9 @@ def import_channels_csv(csv_text: str) -> list[Channel]:
     if len(csv_text) > MAX_IMPORT_TEXT_LEN:
         raise ValidationError(f"CSV import rejected: input exceeds {MAX_IMPORT_TEXT_LEN} bytes")
 
-    reader = csv.DictReader(io.StringIO(csv_text))
     channels: list[Channel] = []
     seen_indices: set[int] = set()
-    for i, row in enumerate(reader, start=1):
+    for i, row in iter_csv_rows(csv_text, "CSV"):
         if len(channels) >= MAX_CHANNELS:
             _log.warning("CSV import: truncated to %d channels (max)", MAX_CHANNELS)
             break

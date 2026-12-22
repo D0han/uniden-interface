@@ -413,3 +413,20 @@ def test_chirp_module_has_no_scanner_reach_through():
     source = pathlib.Path(uniden_scanner.chirp.__file__).read_text()
     assert "uniden_scanner.scanner" not in source
     assert "Scanner" not in source
+
+
+def test_chirp_import_accepts_bare_cr_line_endings():
+    channels = import_chirp_csv(_chirp_rows("146.520000").replace("\n", "\r"))
+    assert [c.name for c in channels] == ["Ch0"]
+
+
+def test_chirp_import_strips_utf8_bom():
+    text = "\ufeffFrequency,Name\n146.520000,Bom\n"
+    channels = import_chirp_csv(text)
+    assert [c.name for c in channels] == ["Bom"]
+
+
+def test_chirp_import_oversize_field_raises_validation_error():
+    text = 'Frequency,Name\n146.520000,"' + "x" * 140_000 + '"\n'
+    with pytest.raises(ValidationError, match="line"):
+        import_chirp_csv(text)

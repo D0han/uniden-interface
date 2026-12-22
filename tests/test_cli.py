@@ -1516,6 +1516,41 @@ class TestUploadByteCap:
         channels = mock_scanner.upload_channels.call_args.args[0]
         assert [c.name for c in channels] == ["Test"]
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_bare_cr_csv_imports(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.channels_io import import_channels_csv
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.side_effect = import_channels_csv
+        mock_connect.return_value = mock_scanner
+        csv_data = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\r"
+            "1,Test,155.3125,1553125,FM,0,2,False,False\r"
+        )
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input=csv_data)
+        assert result.exit_code == 0, result.output
+        channels = mock_scanner.upload_channels.call_args.args[0]
+        assert [c.name for c in channels] == ["Test"]
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_oversize_csv_field_gives_clean_error(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.channels_io import import_channels_csv
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.side_effect = import_channels_csv
+        mock_connect.return_value = mock_scanner
+        csv_data = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            '1,"' + "x" * 140_000 + '",155.3125,1553125,FM,0,2,False,False\n'
+        )
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input=csv_data)
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:")
+        assert "port:" not in result.output
+        assert isinstance(result.exception, SystemExit)
+
 
 class TestUploadJsonOverflow:
     @patch("uniden_scanner.cli.Scanner.connect")
