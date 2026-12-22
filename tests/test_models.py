@@ -1,5 +1,6 @@
 """Tests for domain model dataclasses."""
 
+import time
 from decimal import Decimal
 
 import pytest
@@ -86,6 +87,21 @@ class TestFrequency:
     def test_from_mhz_rejects_negative_overflowing_exponent(self) -> None:
         with pytest.raises(ValidationError, match="Invalid frequency"):
             Frequency.from_mhz("-1E+1000000")
+
+    @pytest.mark.parametrize("text", ["1e999990", "-1e400000", "1" * 100_000])
+    def test_from_mhz_rejects_huge_exponent_quickly(self, text: str) -> None:
+        start = time.perf_counter()
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz(text)
+        assert time.perf_counter() - start < 0.5
+
+    def test_from_mhz_accepts_zero_with_large_exponent(self) -> None:
+        assert Frequency.from_mhz("0e999999").raw == 0
+
+    def test_from_mhz_upper_sane_bound(self) -> None:
+        assert Frequency.from_mhz("9999999").raw == 99999990000
+        with pytest.raises(ValidationError, match="Invalid frequency"):
+            Frequency.from_mhz("10000000")
 
     def test_wire_format_zero_padded(self) -> None:
         f = Frequency(raw=1553125)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import pathlib
+import time
 
 import pytest
 
@@ -346,6 +347,27 @@ Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPola
             channels = import_chirp_csv(csv)
         assert channels == []
         assert any("2 skipped" in r.message for r in caplog.records)
+
+
+_CHIRP_HEADER = (
+    "Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,"
+    "DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power,Comment,URCALL,RPT1CALL,RPT2CALL\n"
+)
+
+
+def _chirp_rows(*freqs):
+    """Build a CHIRP CSV with one row per frequency string."""
+    return _CHIRP_HEADER + "".join(
+        f"{i},Ch{i},{f},,0.000000,,88.5,88.5,023,NN,FM,5.00,,,,,,\n" for i, f in enumerate(freqs)
+    )
+
+
+def test_chirp_huge_exponent_row_fails_fast():
+    csv = _chirp_rows(*["1e999990"] * 1000)
+    start = time.perf_counter()
+    with pytest.raises(ValidationError, match="CHIRP row 1"):
+        import_chirp_csv(csv)
+    assert time.perf_counter() - start < 0.5
 
 
 def test_chirp_module_has_no_scanner_reach_through():

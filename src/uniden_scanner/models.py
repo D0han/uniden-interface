@@ -73,6 +73,11 @@ class CloseCallMode(enum.IntEnum):
     DO_NOT_DISTURB = 2
 
 
+# Largest accepted decimal exponent (``Decimal.adjusted()``) for a MHz value: |value| < 1e7 MHz.
+# Far above the scanner's 512 MHz ceiling, but small enough that scaling cannot burn CPU.
+_MAX_MHZ_ADJUSTED_EXPONENT = 6
+
+
 @dataclass(frozen=True)
 class Frequency:
     """Stores frequency as a raw integer (Hz / 100, e.g. 25.0000 MHz = 250000).
@@ -89,6 +94,8 @@ class Frequency:
             d = Decimal(str(mhz))
             if not d.is_finite():
                 raise ValidationError(f"Frequency must be a finite number, got {mhz!r}")
+            if not d.is_zero() and d.adjusted() > _MAX_MHZ_ADJUSTED_EXPONENT:
+                raise ValidationError(f"Invalid frequency: {mhz!r} (magnitude out of range)")
             scaled = d * 10000
         except decimal.DecimalException as exc:
             raise ValidationError(f"Invalid frequency: {mhz!r}") from exc
