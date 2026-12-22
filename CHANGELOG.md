@@ -7,6 +7,43 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [2.3.5] - 2026-12-22
+
+### Fixed
+- `make check` is green again on a fresh install with Click 8.5: `upload` reads stdin through
+  `sys.stdin.buffer` instead of the deprecated `click.get_text_stream`, and the tests no longer
+  use the deprecated `CliRunner.isolated_filesystem`.
+- `upload`'s size cap now counts bytes, as its message says, instead of decoded characters. A
+  non-UTF-8 input file reports a plain encoding error.
+- `Frequency.from_mhz` rejects absurd magnitudes (e.g. `1e999990`) before scaling. Previously one
+  short string could cost seconds of CPU, and a crafted CHIRP file could cost hours.
+- CHIRP import no longer aborts on channels on a 6.25 kHz or 8.33 kHz raster (e.g. PMR446
+  `446.006250`). The frequency is truncated to the scanner's 100 Hz resolution with a warning,
+  matching how the scanner itself stores it.
+- JSON import rejects non-integral numbers and booleans for `index`, `frequency_raw`,
+  `ctcss_dcs` and `delay`, instead of silently truncating them. `1e999` gives a clean
+  validation error instead of an `OverflowError` traceback.
+- CSV `ctcss_dcs` display strings accept `CTCSS 100` and a case-insensitive `Hz` suffix.
+- `get_channel`, `get_custom_search_range` and `download_all_channels` reject a response for a
+  different index than the one requested (a sign of response desync) instead of returning it.
+  This prevents `set-channel` from editing the wrong slot.
+- `upload_channels` validates every channel before writing any, so a bad channel late in the
+  list no longer leaves a partial upload. The error names the channel.
+- `execute_raw` with non-ASCII input raises `ValidationError` instead of `UnicodeEncodeError`.
+- `spy://` URLs with a blank `file` option are rejected by the guard. OS errors while opening a
+  port are wrapped in `TransportError`.
+- The CLI prints library warnings as one-line `Warning:` messages. A dropped connection no longer
+  dumps a multi-page traceback.
+- A closed stdout pipe now exits 1 instead of 120, with no "Exception ignored" noise.
+- Local file errors (`download` to a missing directory, `upload` of a directory) name the user's
+  path and no longer carry an irrelevant port/baud-rate suffix.
+
+### Documentation
+- The `monitoring_session()` example no longer leaves the scanner in program mode (not
+  scanning). The Program Mode section explains when program mode persists.
+- Corrected the BC125AT frequency coverage (band gaps), the `on_monitor_stopped` firing rule, and
+  the `download_all_channels` docstring. Added an RFC 2217 trust note.
+
 ## [2.3.4] - 2026-08-05
 
 ### Fixed
