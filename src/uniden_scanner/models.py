@@ -209,7 +209,7 @@ def _parse_group_bitmask(wire: str, length: int | None = None) -> list[bool]:
 
 
 @dataclass
-class ScannerGroup:
+class ChannelGroup:
     """10-element channel group enable/disable (SCG command)."""
 
     groups: list[bool] = field(default_factory=lambda: [True] * 10)
@@ -218,7 +218,7 @@ class ScannerGroup:
         return _format_group_bitmask(self.groups)
 
     @classmethod
-    def from_wire(cls, wire: str) -> ScannerGroup:
+    def from_wire(cls, wire: str) -> ChannelGroup:
         return cls(groups=_parse_group_bitmask(wire, length=10))
 
 
@@ -526,7 +526,7 @@ class ScannerSnapshot:
     weather_alert: bool = False
     search_settings: SearchSettings = field(default_factory=SearchSettings)
     close_call: CloseCallSettings = field(default_factory=CloseCallSettings)
-    channel_group: ScannerGroup = field(default_factory=ScannerGroup)
+    channel_group: ChannelGroup = field(default_factory=ChannelGroup)
     service_search_group: ServiceSearchGroup = field(default_factory=ServiceSearchGroup)
     custom_search_group: CustomSearchGroup = field(default_factory=CustomSearchGroup)
     custom_search_ranges: list[CustomSearchRange] = field(default_factory=list)

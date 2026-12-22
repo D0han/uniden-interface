@@ -1096,7 +1096,7 @@ Most `get_*`/`set_*` methods above exchange one of these dataclasses. All are re
 | `lower` | `Frequency` | empty | |
 | `upper` | `Frequency` | empty | |
 
-`ScannerGroup`, `ServiceSearchGroup`, `CustomSearchGroup` — each a single field,
+`ChannelGroup`, `ServiceSearchGroup`, `CustomSearchGroup` — each a single field,
 `groups: list[bool]` (10 × `True` default), for `get_channel_group()`/`get_service_search_group()`/
 `get_custom_search_group()` and their `set_*` counterparts.
 

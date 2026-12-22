@@ -22,6 +22,7 @@ from uniden_scanner.exceptions import (
 )
 from uniden_scanner.models import (
     BacklightMode,
+    ChannelGroup,
     CloseCallMode,
     CloseCallSettings,
     CustomSearchGroup,
@@ -31,7 +32,6 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     PriorityMode,
-    ScannerGroup,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -628,7 +628,7 @@ def channel_groups(ctx: click.Context, mask: str | None) -> None:
             click.echo(f"Groups: [{_format_groups(current.groups)}]")
         else:
             bits = _parse_group_mask(mask)
-            s.set_channel_group(ScannerGroup(groups=bits))
+            s.set_channel_group(ChannelGroup(groups=bits))
             click.echo(f"Channel groups set to {mask}")
 
 

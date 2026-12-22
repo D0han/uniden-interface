@@ -9,6 +9,7 @@ from uniden_scanner.exceptions import CommandError, UnidenError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallMode,
     CloseCallSettings,
     CustomSearchGroup,
@@ -17,7 +18,6 @@ from uniden_scanner.models import (
     Frequency,
     KeypadSettings,
     Modulation,
-    ScannerGroup,
     ScannerSnapshot,
     ScannerStatus,
     SearchSettings,
@@ -227,42 +227,42 @@ class TestChannel:
         assert "Truncating oversized inbound name" not in caplog.text
 
 
-class TestScannerGroup:
+class TestChannelGroup:
     def test_default_all_enabled(self) -> None:
-        g = ScannerGroup()
+        g = ChannelGroup()
         assert all(g.groups)
 
     def test_to_wire(self) -> None:
-        g = ScannerGroup(groups=[True, False, True, False, True, False, True, False, True, False])
+        g = ChannelGroup(groups=[True, False, True, False, True, False, True, False, True, False])
         assert g.to_wire() == "0101010101"
 
     def test_from_wire(self) -> None:
-        g = ScannerGroup.from_wire("0011001100")
+        g = ChannelGroup.from_wire("0011001100")
         assert g.groups == [True, True, False, False, True, True, False, False, True, True]
 
     def test_roundtrip(self) -> None:
         original = [True, False, False, True, True, False, True, False, False, True]
-        g = ScannerGroup(groups=original)
-        restored = ScannerGroup.from_wire(g.to_wire())
+        g = ChannelGroup(groups=original)
+        restored = ChannelGroup.from_wire(g.to_wire())
         assert restored.groups == original
 
     def test_from_wire_wrong_length_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
-            ScannerGroup.from_wire("110011")
+            ChannelGroup.from_wire("110011")
 
     def test_from_wire_non_binary_chars_raises_command_error(self) -> None:
         with pytest.raises(CommandError):
-            ScannerGroup.from_wire("11001100XX")
+            ChannelGroup.from_wire("11001100XX")
 
     def test_to_wire_default_all_enabled(self) -> None:
-        assert ScannerGroup().to_wire() == "0000000000"
+        assert ChannelGroup().to_wire() == "0000000000"
 
     def test_to_wire_partial_enabled(self) -> None:
-        g = ScannerGroup(groups=[True] * 5 + [False] * 5)
+        g = ChannelGroup(groups=[True] * 5 + [False] * 5)
         assert g.to_wire() == "0000011111"
 
     def test_from_wire_partial_enabled(self) -> None:
-        g = ScannerGroup.from_wire("0000011111")
+        g = ChannelGroup.from_wire("0000011111")
         assert g.groups == [True] * 5 + [False] * 5
 
 

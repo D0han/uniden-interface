@@ -22,6 +22,7 @@ from uniden_scanner.exceptions import (
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallMode,
     CloseCallSettings,
     CustomSearchGroup,
@@ -31,7 +32,6 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     PriorityMode,
-    ScannerGroup,
     ScannerSnapshot,
     SearchSettings,
     ServiceSearchGroup,
@@ -789,12 +789,12 @@ class TestProgramCommands:
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:
         mock_transport.queue_response("SCG,OK")
-        grp = ScannerGroup(groups=[True, True, False, False, True, True, False, False, True, True])
+        grp = ChannelGroup(groups=[True, True, False, False, True, True, False, False, True, True])
         scanner_in_prg.set_channel_group(grp)
         assert "SCG,0011001100" in mock_transport.get_sent()
 
     def test_set_channel_group_wrong_length_rejected(self, scanner_in_prg: Scanner) -> None:
-        grp = ScannerGroup(groups=[True, False, True])
+        grp = ChannelGroup(groups=[True, False, True])
         with pytest.raises(ValidationError, match="exactly 10"):
             scanner_in_prg.set_channel_group(grp)
 
@@ -1630,7 +1630,7 @@ class TestSnapshotRestore:
             patch.object(scanner_in_prg, "get_weather_alert", return_value=False),
             patch.object(scanner_in_prg, "get_search_settings", return_value=SearchSettings()),
             patch.object(scanner_in_prg, "get_close_call", return_value=CloseCallSettings()),
-            patch.object(scanner_in_prg, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(scanner_in_prg, "get_channel_group", return_value=ChannelGroup()),
             patch.object(
                 scanner_in_prg, "get_service_search_group", return_value=ServiceSearchGroup()
             ),
@@ -1696,7 +1696,7 @@ class TestSnapshotRestore:
             patch.object(scanner_in_prg, "get_weather_alert", return_value=False),
             patch.object(scanner_in_prg, "get_search_settings", return_value=SearchSettings()),
             patch.object(scanner_in_prg, "get_close_call", return_value=CloseCallSettings()),
-            patch.object(scanner_in_prg, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(scanner_in_prg, "get_channel_group", return_value=ChannelGroup()),
             patch.object(
                 scanner_in_prg, "get_service_search_group", return_value=ServiceSearchGroup()
             ),
@@ -1766,7 +1766,7 @@ class TestSnapshotRestore:
             patch.object(scanner, "get_weather_alert", return_value=False),
             patch.object(scanner, "get_search_settings", return_value=SearchSettings()),
             patch.object(scanner, "get_close_call", return_value=CloseCallSettings()),
-            patch.object(scanner, "get_channel_group", return_value=ScannerGroup()),
+            patch.object(scanner, "get_channel_group", return_value=ChannelGroup()),
             patch.object(scanner, "get_service_search_group", return_value=ServiceSearchGroup()),
             patch.object(scanner, "get_custom_search_group", return_value=CustomSearchGroup()),
             patch.object(scanner, "get_custom_search_range", return_value=CustomSearchRange()),
@@ -1801,7 +1801,7 @@ class TestSnapshotRestore:
             weather_alert=False,
             search_settings=SearchSettings(),
             close_call=CloseCallSettings(),
-            channel_group=ScannerGroup(),
+            channel_group=ChannelGroup(),
             service_search_group=ServiceSearchGroup(),
             custom_search_group=CustomSearchGroup(),
             custom_search_ranges=[CustomSearchRange() for _ in range(10)],
@@ -2840,6 +2840,14 @@ class TestRawAccessValidation:
 
 
 class TestPackageExports:
+    def test_channel_group_replaces_scanner_group(self) -> None:
+        import uniden_scanner
+        from uniden_scanner import ChannelGroup, ScannerSnapshot
+
+        assert "ChannelGroup" in uniden_scanner.__all__
+        assert not hasattr(uniden_scanner, "ScannerGroup")
+        assert isinstance(ScannerSnapshot().channel_group, ChannelGroup)
+
     def test_transport_timeout_error_importable_from_package_root(self) -> None:
         from uniden_scanner import TransportTimeoutError as PackageTransportTimeoutError
 

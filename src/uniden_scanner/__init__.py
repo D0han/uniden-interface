@@ -15,6 +15,7 @@ from uniden_scanner.exceptions import (
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallMode,
     CloseCallSettings,
     CustomSearchGroup,
@@ -24,7 +25,6 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     PriorityMode,
-    ScannerGroup,
     ScannerSnapshot,
     ScannerStatus,
     SearchSettings,
@@ -44,6 +44,7 @@ __version__ = version("uniden-scanner")
 __all__ = [
     "BacklightMode",
     "Channel",
+    "ChannelGroup",
     "CloseCallMode",
     "CloseCallSettings",
     "CommandError",
@@ -60,7 +61,6 @@ __all__ = [
     "PriorityMode",
     "ProgramModeError",
     "Scanner",
-    "ScannerGroup",
     "ScannerMonitor",
     "ScannerSnapshot",
     "ScannerStatus",

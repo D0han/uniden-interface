@@ -13,6 +13,7 @@ from uniden_scanner.cli import main
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallMode,
     CloseCallSettings,
     CustomSearchGroup,
@@ -22,7 +23,6 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     PriorityMode,
-    ScannerGroup,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -300,7 +300,7 @@ def _make_status_scanner() -> MagicMock:
         alert_light=True,
         bands=[True] * 5,
     )
-    mock.get_channel_group.return_value = ScannerGroup(groups=[True] * 10)
+    mock.get_channel_group.return_value = ChannelGroup(groups=[True] * 10)
     mock.get_service_search_group.return_value = ServiceSearchGroup(groups=[True] * 10)
     mock.get_custom_search_group.return_value = CustomSearchGroup(
         groups=[True, False] + [False] * 8
@@ -803,7 +803,7 @@ class TestChannelGroups:
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_channel_groups_get(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
-        mock_scanner.get_channel_group.return_value = ScannerGroup(groups=[True] * 10)
+        mock_scanner.get_channel_group.return_value = ChannelGroup(groups=[True] * 10)
         mock_connect.return_value = mock_scanner
 
         result = CliRunner().invoke(main, [*_T, "channel-groups"])
@@ -817,7 +817,7 @@ class TestChannelGroups:
 
         result = CliRunner().invoke(main, [*_T, "channel-groups", "1010101010"])
         assert result.exit_code == 0
-        expected = ScannerGroup(
+        expected = ChannelGroup(
             groups=[True, False, True, False, True, False, True, False, True, False]
         )
         mock_scanner.set_channel_group.assert_called_once_with(expected)

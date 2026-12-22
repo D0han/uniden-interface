@@ -24,6 +24,7 @@ from uniden_scanner.exceptions import TransportError, ValidationError
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
@@ -32,7 +33,6 @@ from uniden_scanner.models import (
     KeypadSettings,
     Modulation,
     PriorityMode,
-    ScannerGroup,
     SearchSettings,
     ServiceSearchGroup,
 )
@@ -136,7 +136,7 @@ class ScannerSnapshot:
     charge_time: int
     keypad: KeypadSettings
     priority_mode: PriorityMode
-    channel_group: ScannerGroup
+    channel_group: ChannelGroup
     search_settings: SearchSettings
     close_call: CloseCallSettings
     service_search_group: ServiceSearchGroup
@@ -483,7 +483,7 @@ class TestHardwareProgramSettings:
             toggled[0] = not toggled[0]
             if not any(toggled):
                 toggled[0] = True
-            hw_scanner.set_channel_group(ScannerGroup(groups=toggled))
+            hw_scanner.set_channel_group(ChannelGroup(groups=toggled))
             read_back = hw_scanner.get_channel_group()
             assert read_back.groups == toggled
             hw_scanner.set_channel_group(original)

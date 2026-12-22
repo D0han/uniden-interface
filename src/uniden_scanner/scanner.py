@@ -23,13 +23,13 @@ from uniden_scanner.exceptions import (
 from uniden_scanner.models import (
     BacklightMode,
     Channel,
+    ChannelGroup,
     CloseCallSettings,
     CustomSearchGroup,
     CustomSearchRange,
     Frequency,
     KeypadSettings,
     PriorityMode,
-    ScannerGroup,
     ScannerSnapshot,
     ScannerStatus,
     SearchSettings,
@@ -711,12 +711,12 @@ class Scanner:
         """PRI,mode — Set priority mode."""
         self._program_execute("PRI", [str(mode.value)])
 
-    def get_channel_group(self) -> ScannerGroup:
+    def get_channel_group(self) -> ChannelGroup:
         """SCG — Get channel group enable/disable bitmask."""
         fields = self._program_execute("SCG")
-        return ScannerGroup.from_wire(_first(fields, "SCG"))
+        return ChannelGroup.from_wire(_first(fields, "SCG"))
 
-    def set_channel_group(self, group: ScannerGroup) -> None:
+    def set_channel_group(self, group: ChannelGroup) -> None:
         """SCG,bitmask — Set channel group enable/disable."""
         validate_group_bitmask(group.groups, expected_len=10)
         self._program_execute("SCG", [group.to_wire()])
