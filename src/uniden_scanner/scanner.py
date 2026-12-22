@@ -684,8 +684,24 @@ class Scanner:
     def get_channel(self, index: int) -> Channel:
         """CIN,index — Get channel settings."""
         validate_channel_index(index)
-        fields = self._program_execute("CIN", [str(index)])
-        return Channel.from_wire_fields(fields)
+        with self._locked():
+            fields = self._program_execute("CIN", [str(index)])
+            channel = Channel.from_wire_fields(fields)
+            self._check_echoed_index("CIN", channel.index, index)
+        return channel
+
+    def _check_echoed_index(self, command: str, got: int, requested: int) -> None:
+        """Reject a response that echoes a different index than was requested.
+
+        A mismatch means the response stream is out of step with the requests, so the
+        input buffer is flagged for draining before the next command.
+        """
+        if got != requested:
+            self._protocol.mark_drain()
+            raise CommandError(
+                f"{command} response is for index {got}, expected {requested} "
+                "(possible response desync)"
+            )
 
     def set_channel(self, channel: Channel) -> None:
         """CIN,params... — Set channel settings.
@@ -798,8 +814,11 @@ class Scanner:
     def get_custom_search_range(self, index: int) -> CustomSearchRange:
         """CSP,index — Get custom search range."""
         validate_custom_search_index(index)
-        fields = self._program_execute("CSP", [str(index)])
-        return CustomSearchRange.from_wire_fields(fields)
+        with self._locked():
+            fields = self._program_execute("CSP", [str(index)])
+            search_range = CustomSearchRange.from_wire_fields(fields)
+            self._check_echoed_index("CSP", search_range.index, index)
+        return search_range
 
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
@@ -836,13 +855,16 @@ class Scanner:
     ) -> list[Channel]:
         """Download all 500 channels from the scanner.
 
-        A raising progress_callback aborts the operation; channels already
-        written stay written.
+        A raising progress_callback aborts the download. Channels read so far are
+        discarded (nothing is written to the scanner). A response that echoes the
+        wrong channel index raises CommandError.
         """
         channels: list[Channel] = []
         for i in range(1, 501):
-            fields = self._program_execute("CIN", [str(i)])
-            ch = Channel.from_wire_fields(fields)
+            with self._locked():
+                fields = self._program_execute("CIN", [str(i)])
+                ch = Channel.from_wire_fields(fields)
+                self._check_echoed_index("CIN", ch.index, i)
             channels.append(ch)
             if progress_callback:
                 progress_callback(i, 500)

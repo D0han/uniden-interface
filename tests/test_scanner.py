@@ -2799,3 +2799,45 @@ class TestPackageExports:
         original = Channel(index=5, name="TEST", frequency=Frequency.from_mhz("462.5625"))
         restored = channel_from_dict(channel_to_dict(original))
         assert restored == original
+
+
+class TestEchoedIndexCheck:
+    def test_get_channel_rejects_mismatched_index_and_drains(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,5,,00000000,AUTO,0,2,0,0")
+        with pytest.raises(CommandError, match="index 5, expected 6"):
+            scanner_in_prg.get_channel(6)
+        assert mock_transport.reset_input_buffer_calls == 0
+        # The drain pops one stale frame, then the real response is read.
+        mock_transport.queue_response("CIN,4,,00000000,AUTO,0,2,0,0")  # stale
+        mock_transport.queue_response("CIN,6,,00000000,AUTO,0,2,0,0")
+        assert scanner_in_prg.get_channel(6).index == 6
+        assert mock_transport.reset_input_buffer_calls == 1
+
+    def test_get_custom_search_range_rejects_mismatched_index(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSP,1,00250000,00512000")
+        with pytest.raises(CommandError, match="index 1, expected 2"):
+            scanner_in_prg.get_custom_search_range(2)
+
+    def test_download_all_channels_rejects_mismatched_index_mid_download(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,1,,00000000,AUTO,0,2,0,0")
+        mock_transport.queue_response("CIN,2,,00000000,AUTO,0,2,0,0")
+        mock_transport.queue_response("CIN,2,,00000000,AUTO,0,2,0,0")
+        calls: list[tuple[int, int]] = []
+        with pytest.raises(CommandError, match="index 2, expected 3"):
+            scanner_in_prg.download_all_channels(
+                progress_callback=lambda c, t: calls.append((c, t))
+            )
+        assert calls == [(1, 500), (2, 500)]
+
+    def test_matching_get_channel_sends_no_cin_write(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,6,,00000000,AUTO,0,2,0,0")
+        scanner_in_prg.get_channel(6)
+        assert mock_transport.get_sent() == ["CIN,6"]

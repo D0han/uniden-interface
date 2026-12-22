@@ -267,6 +267,7 @@ class TestHardwareReadOnlyValidation:
         with hw_scanner.program_mode():
             channels = hw_scanner.download_all_channels()
         assert len(channels) == 500
+        assert [c.index for c in channels] == list(range(1, 501))
         for ch in channels:
             assert 1 <= ch.index <= 500
             assert isinstance(ch.modulation, Modulation)

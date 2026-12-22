@@ -357,8 +357,8 @@ class TestSnapshotRestore:
         mock.queue_response("SCG,0000000000")  # channel group (all enabled)
         mock.queue_response("SSG,0000000000")  # service search group (all enabled)
         mock.queue_response("CSG,0000000000")  # custom search group (all enabled)
-        for _ in range(10):
-            mock.queue_response("CSP,1,00250000,00512000")  # custom search range
+        for i in range(1, 11):
+            mock.queue_response(f"CSP,{i},00250000,00512000")  # custom search range
         mock.queue_response("EPG,OK")  # snapshot() exits program mode on exit
 
     def _queue_restore_responses(self, mock: MockTransport) -> None:
