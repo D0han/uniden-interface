@@ -1,5 +1,6 @@
 """Uniden BC125AT/UBC125XLT/UBC126AT scanner Python library."""
 
+import logging
 from importlib.metadata import version
 
 from uniden_scanner.exceptions import (
@@ -38,6 +39,9 @@ from uniden_scanner.models import (
 from uniden_scanner.monitor import MonitorConfig, ScannerMonitor, TransmissionEvent
 from uniden_scanner.scanner import Scanner
 from uniden_scanner.transport import MockTransport, SerialTransport, Transport
+
+# Library logging best practice: emit nothing unless the application configures logging.
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __version__ = version("uniden-scanner")
 

@@ -492,11 +492,10 @@ always set to 2 seconds, and `priority` is always `False` — set these afterwar
 **Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT/UBC125XLT
 receive 25–54, 108–174, 225–380 and 400–512 MHz (Uniden spec). Import validation checks only the
 outer 25–512 MHz bounds, so channels in the band gaps are accepted. How the device handles them is
-unverified. Any CHIRP channel outside 25–512 MHz is skipped with a `logging.warning` call (visible
-on stderr by default, and printed by the CLI as `Warning: ...` lines (`Error: ...` for error-level records); suppressed if the embedding
-application reconfigures logging). A summary
-line (`"CHIRP import: N imported, M skipped"`) is logged if any rows were skipped. Import is
-capped at 500 channels, with excess rows dropped and a warning logged.
+unverified. Any CHIRP channel outside 25–512 MHz is skipped with a logged warning (printed by the CLI as a `Warning: ...`
+line; in your own code it is visible only if you configure logging, see [Logging](#logging)).
+A summary line (`"CHIRP import: N imported, M skipped"`) is logged if any rows were skipped.
+Import is capped at 500 channels, with excess rows dropped and a warning logged.
 
 ### CSV Format
 
@@ -928,6 +927,18 @@ uses ASCII decoding). Access it via a raw socket connection instead.
 BAV returns a single integer representing power level (e.g. `BAV,13`). On USB
 power with no batteries installed, the value fluctuates between 13-14. Safe to
 poll. May be useful for monitoring battery state in portable setups.
+
+### Logging
+
+The library logs through the standard `logging` module, under the `uniden_scanner` logger (one
+child logger per module, such as `uniden_scanner.chirp`). As recommended for libraries, the
+package attaches a `logging.NullHandler`, so nothing is printed unless your application
+configures logging. To see import warnings (skipped CHIRP rows, duplicate CSV indexes, rows
+past 500) and monitor or connection errors, configure logging, for example
+`logging.basicConfig(level=logging.WARNING)`, or attach a handler to
+`logging.getLogger("uniden_scanner")`. Monitor failures are also reported through
+`on_monitor_stopped`. The `uniden-scanner` CLI installs its own handler and prints these
+records as `Warning: ...` lines (`Error: ...` for error-level records) on stderr.
 
 ### API Reference
 
