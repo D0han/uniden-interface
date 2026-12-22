@@ -69,6 +69,16 @@ class _Indexed(Protocol):
 _I = TypeVar("_I", bound=_Indexed)
 
 
+def _validate_channel_for_write(ch: Channel) -> None:
+    """Validate every field that to_wire_params() serializes (see set_channel)."""
+    validate_channel_index(ch.index)
+    validate_channel_name(ch.name)
+    validate_delay(ch.delay)
+    validate_ctcss_dcs(ch.ctcss_dcs)
+    if not ch.is_empty:
+        validate_frequency_range(ch.frequency.raw)
+
+
 def _first(fields: list[str], cmd: str) -> str:
     """Return the first response field, raising CommandError if empty."""
     if not fields:
@@ -733,12 +743,7 @@ class Scanner:
         onto the wire regardless of emptiness, so an unvalidated name could
         otherwise inject a comma/CR into the wire frame.
         """
-        validate_channel_index(channel.index)
-        validate_channel_name(channel.name)
-        validate_delay(channel.delay)
-        validate_ctcss_dcs(channel.ctcss_dcs)
-        if not channel.is_empty:
-            validate_frequency_range(channel.frequency.raw)
+        _validate_channel_for_write(channel)
         self._program_execute("CIN", channel.to_wire_params())
 
     def get_search_settings(self) -> SearchSettings:
@@ -905,12 +910,7 @@ class Scanner:
         to_write = [ch for ch in channels if not (skip_empty and ch.is_empty)]
         for ch in to_write:
             try:
-                validate_channel_index(ch.index)
-                validate_channel_name(ch.name)
-                validate_delay(ch.delay)
-                validate_ctcss_dcs(ch.ctcss_dcs)
-                if not ch.is_empty:
-                    validate_frequency_range(ch.frequency.raw)
+                _validate_channel_for_write(ch)
             except ValidationError as exc:
                 raise ValidationError(f"channel {ch.index}: {exc}") from exc
         total = len(to_write)
