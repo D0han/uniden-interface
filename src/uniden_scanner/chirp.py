@@ -33,14 +33,16 @@ def _parse_chirp_frequency(text: str, name: str) -> Frequency:
     """
     try:
         d = Decimal(text)
-        q = d.quantize(_RESOLUTION_MHZ, rounding=ROUND_DOWN) if d.is_finite() else d
+        if not d.is_finite():
+            raise ValidationError(f"Invalid frequency: {text!r}")
+        q = d.quantize(_RESOLUTION_MHZ, rounding=ROUND_DOWN)
     except decimal.DecimalException as exc:
         raise ValidationError(f"Invalid frequency: {text!r}") from exc
     if q != d:
         _log.warning(
             "Channel '%s': %s MHz truncated to %s MHz (scanner resolution is 100 Hz)",
             name,
-            text,
+            d,
             q,
         )
         return Frequency.from_mhz(q)
@@ -65,7 +67,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                 _log.warning(
                     "Skipping '%s' (%s MHz) — out of BC125AT range",
                     name,
-                    row["Frequency"],
+                    freq.mhz,
                 )
                 skipped += 1
                 continue
@@ -88,7 +90,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                             "Channel '%s' has unsupported CTCSS tone %s Hz "
                             "— importing without tone",
                             name,
-                            row.get("cToneFreq", "0"),
+                            ctcss_freq,
                         )
             elif tone_mode == "Tone":
                 # CHIRP "Tone" is transmit-only encode (the access tone a TX
@@ -130,7 +132,7 @@ def import_chirp_csv(csv_text: str) -> list[Channel]:
                             _log.warning(
                                 "Channel '%s' has unsupported DCS code %s — importing without tone",
                                 name,
-                                row.get("DtcsCode", "0"),
+                                dcs_code,
                             )
             elif tone_mode != "":
                 _log.warning(

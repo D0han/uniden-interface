@@ -430,3 +430,33 @@ def test_chirp_import_oversize_field_raises_validation_error():
     text = 'Frequency,Name\n146.520000,"' + "x" * 140_000 + '"\n'
     with pytest.raises(ValidationError, match="line"):
         import_chirp_csv(text)
+
+
+def test_chirp_warnings_do_not_echo_raw_control_characters(caplog):
+    text = (
+        _CHIRP_HEADER
+        + '0,A,"\r\n999.0\u2028",,0,,88.5,88.5,023,NN,FM,5.00,,,,,,\n'
+        + '1,B,146.520000,,0,TSQL,88.5,"\n 300.0",023,NN,FM,5.00,,,,,,\n'
+        + '2,C,146.520000,,0,DTCS,88.5,88.5,"\n999",NN,FM,5.00,,,,,,\n'
+    )
+    with caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"):
+        import_chirp_csv(text)
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("out of BC125AT range" in m for m in messages)
+    assert any("unsupported CTCSS tone" in m for m in messages)
+    assert any("unsupported DCS code" in m for m in messages)
+    assert not any(c in m for m in messages for c in ("\r", "\n", "\u2028"))
+
+
+def test_chirp_nan_frequency_rejected_without_truncation_warning(caplog):
+    with (
+        caplog.at_level(logging.WARNING, logger="uniden_scanner.chirp"),
+        pytest.raises(ValidationError, match="Invalid frequency"),
+    ):
+        import_chirp_csv(_chirp_rows("NaN"))
+    assert not any("truncated" in r.getMessage() for r in caplog.records)
+
+
+def test_chirp_snan_frequency_gives_readable_error():
+    with pytest.raises(ValidationError, match="Invalid frequency"):
+        import_chirp_csv(_chirp_rows("sNaN"))
