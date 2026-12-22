@@ -72,6 +72,20 @@ class TestFrequency:
         f = Frequency.from_mhz("155.3125")
         assert f.raw == 1553125
 
+    @pytest.mark.parametrize(
+        "text", ["100.00000000000000000000000001", "155.3125000000000000000000000001"]
+    )
+    def test_from_mhz_rejects_hidden_rounding(self, text: str) -> None:
+        with pytest.raises(ValidationError, match="at most 4 decimal places"):
+            Frequency.from_mhz(text)
+
+    def test_from_mhz_rejects_underflow_to_zero(self) -> None:
+        with pytest.raises(ValidationError, match="at most 4 decimal places"):
+            Frequency.from_mhz("1e-999999999")
+
+    def test_from_mhz_accepts_long_trailing_zeros(self) -> None:
+        assert Frequency.from_mhz("146.5200000000000000000000000000000").raw == 1465200
+
     def test_from_mhz_rejects_unparseable_string(self) -> None:
         with pytest.raises(ValidationError, match="Invalid frequency"):
             Frequency.from_mhz("abc")
