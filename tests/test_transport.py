@@ -275,6 +275,21 @@ class TestSerialTransportUrlSchemeAllowList:
         with pytest.raises(TransportError, match="arbitrary file write"):
             transport.open()
 
+    @pytest.mark.parametrize("url", ["spy:///dev/null?file", "spy:///dev/null?file="])
+    def test_spy_blank_file_option_is_rejected(self, url: str) -> None:
+        transport = SerialTransport(url, 9600, 1.0)
+        with pytest.raises(TransportError, match="disallowed"):
+            transport.open()
+
+    def test_oserror_on_open_becomes_transport_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def boom(*args: object, **kwargs: object) -> object:
+            raise FileNotFoundError(2, "No such file or directory")
+
+        monkeypatch.setattr("uniden_scanner.transport.serial_module.serial_for_url", boom)
+        transport = SerialTransport("/dev/ttyNOPE", 9600, 1.0)
+        with pytest.raises(TransportError, match="Failed to open"):
+            transport.open()
+
     def test_spy_wrapping_socket_with_file_option_is_rejected(self) -> None:
         transport = SerialTransport("spy://socket://192.168.1.10:54321?file=/tmp/x", 9600, 1.0)
         with pytest.raises(TransportError, match="arbitrary file write"):

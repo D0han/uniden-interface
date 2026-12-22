@@ -66,7 +66,7 @@ class SerialTransport:
             self._serial = serial_module.serial_for_url(
                 self._port, self._baudrate, timeout=self._timeout
             )
-        except (serial_module.SerialException, ValueError) as e:
+        except (serial_module.SerialException, ValueError, OSError) as e:
             raise TransportError(f"Failed to open {self._port}: {e}") from e
 
     def _check_url_scheme(self) -> None:
@@ -79,7 +79,9 @@ class SerialTransport:
                 f"Disallowed serial URL scheme {scheme!r}; allowed: "
                 f"{sorted(_ALLOWED_URL_SCHEMES)} or a plain device path"
             )
-        if scheme == "spy" and "file" in parse_qs(urlsplit(self._port).query):
+        if scheme == "spy" and "file" in parse_qs(
+            urlsplit(self._port).query, keep_blank_values=True
+        ):
             raise TransportError(
                 "spy:// URLs with a 'file' option are disallowed "
                 "(arbitrary file write); omit 'file' to log to stderr instead"
