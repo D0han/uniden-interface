@@ -196,11 +196,13 @@ def import_channels_json(json_text: str) -> list[Channel]:
     if len(json_text) > MAX_IMPORT_TEXT_LEN:
         raise ValidationError(f"JSON import rejected: input exceeds {MAX_IMPORT_TEXT_LEN} bytes")
     try:
-        data = json.loads(json_text)
+        data = json.loads(json_text.removeprefix("\ufeff"))
     except json.JSONDecodeError as exc:
         raise ValidationError(f"Invalid JSON: {exc}") from exc
     except RecursionError as exc:
         raise ValidationError("JSON import rejected: structure too deeply nested") from exc
+    except ValueError as exc:  # e.g. int literal over sys.get_int_max_str_digits()
+        raise ValidationError(f"Invalid JSON: {exc}") from exc
     if not isinstance(data, list):
         raise ValidationError(f"JSON import expects a top-level array, got {type(data).__name__}")
     if len(data) > MAX_CHANNELS:

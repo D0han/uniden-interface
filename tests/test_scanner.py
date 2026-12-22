@@ -2195,6 +2195,15 @@ class TestImportExport:
             scanner.import_channels_json(f'[{{"name": "Test", {body}}}]')
         assert mock_transport.get_sent() == []
 
+    def test_json_import_rejects_huge_integer_literal(self, scanner: Scanner) -> None:
+        with pytest.raises(ValidationError, match="Invalid JSON"):
+            scanner.import_channels_json('[{"index": ' + "1" * 5000 + "}]")
+
+    def test_json_import_strips_utf8_bom(self, scanner: Scanner) -> None:
+        chs = [Channel(index=1, name="Bom", frequency=Frequency(raw=1553125))]
+        text = "\ufeff" + scanner.export_channels_json(chs)
+        assert [c.name for c in scanner.import_channels_json(text)] == ["Bom"]
+
     def test_json_import_accepts_integral_floats(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
