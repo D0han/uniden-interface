@@ -2162,6 +2162,7 @@ class TestImportExport:
             '"frequency_raw": 1e999',
             '"delay": 2.7',
             '"ctcss_dcs": 1e999',
+            '"index": null',
         ],
     )
     def test_json_import_rejects_non_integral_numbers_and_bools(

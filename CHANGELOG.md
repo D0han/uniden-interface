@@ -62,8 +62,9 @@ file groups them by release and theme rather than reproducing every commit.
   `No Tone`, etc.) instead of a bare wire code.
 
 ### Fixed
-- CHIRP import skips reversed receive-polarity DCS channels (`DtcsPolarity` ending in `R`) instead
-  of silently mis-programming them with the normal-polarity code.
+- CHIRP import imports reversed receive-polarity DCS channels (`DtcsPolarity` ending in `R`)
+  without a tone, with a warning, instead of silently mis-programming them with the
+  normal-polarity code.
 - CSV-injection escaping made bijective (round-trips correctly); malformed Hz-range
   `frequency_raw` values are now rejected instead of silently truncated.
 

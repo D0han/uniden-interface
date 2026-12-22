@@ -467,7 +467,7 @@ uniden-scanner upload uv5r.csv --format chirp
 | CHIRP field | Scanner field | Notes |
 |-------------|--------------|-------|
 | `Name` | Name | Truncated to 16 characters |
-| `Frequency` | Frequency | MHz float → scanner format |
+| `Frequency` | Frequency | MHz → scanner format. Values finer than 100 Hz (6.25/8.33 kHz rasters) are truncated to 100 Hz with a warning |
 | `Mode` | Modulation | FM→FM, NFM→NFM, AM→AM, other→AUTO |
 | `TSQL`/`cToneFreq` | CTCSS/DCS | "TSQL" decode/squelch tones mapped to wire codes |
 | `Tone`/`rToneFreq` | *(none)* | Transmit-only encode tone — no RX squelch programmed; `rToneFreq` ignored, imported without tone |
@@ -483,9 +483,12 @@ renumbered sequentially starting at 1 (CHIRP's `Location` index is not preserved
 always set to 2 seconds, and `priority` is always `False` — set these afterward with
 `set-channel` if needed.
 
-**Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT covers
-25–512 MHz. Any CHIRP channel outside 25–512 MHz is skipped with a `logging.warning` call (visible
-on stderr by default; suppressed if the embedding application reconfigures logging). A summary
+**Out-of-range frequencies:** The UV-5R covers 136–174 MHz and 400–520 MHz; the BC125AT/UBC125XLT
+receive 25–54, 108–174, 225–380 and 400–512 MHz (Uniden spec). Import validation checks only the
+outer 25–512 MHz bounds, so channels in the band gaps are accepted. How the device handles them is
+unverified. Any CHIRP channel outside 25–512 MHz is skipped with a `logging.warning` call (visible
+on stderr by default, and printed by the CLI as `Warning: ...` lines; suppressed if the embedding
+application reconfigures logging). A summary
 line (`"CHIRP import: N imported, M skipped"`) is logged if any rows were skipped. Import is
 capped at 500 channels, with excess rows dropped and a warning logged.
 
@@ -499,7 +502,8 @@ index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priori
 
 `frequency_mhz` is written by `Decimal` division and drops trailing zeros (`154.0000` exports
 as `154`, not `154.0000`) — both are accepted on import. `ctcss_dcs` accepts either a raw wire
-code (`76`) or a display string like `"CTCSS 100.0"` / `"DCS 023"` / `"None"` on import (see
+code (`76`) or a display string like `"CTCSS 100.0"` / `"DCS 023"` / `"None"` on import (`CTCSS 100`,
+`CTCSS 100.0` and `CTCSS 100.0 Hz` are all accepted, with a case-insensitive `Hz` suffix) (see
 [`ctcss_dcs.py`](src/uniden_scanner/ctcss_dcs.py)); export always writes the raw code.
 `lockout`/`priority` accept `true`/`1`/`yes` case-insensitively as well as `True`/`False` on
 import. On import, `frequency_mhz` takes precedence over `frequency_raw` when both are present;
@@ -585,6 +589,9 @@ uniden-scanner -p rfc2217://192.168.1.10:2217 info
 ```
 
 RFC 2217 negotiates serial parameters (baud rate, data bits, parity) over the network, so the client's `--baudrate` flag is forwarded to the remote serial port.
+
+pyserial's RFC 2217 client buffers inbound data in an unbounded queue, so connect only to trusted
+RFC 2217 servers. `socket://` does not have this issue.
 
 ### Debugging serial traffic
 
@@ -759,8 +766,9 @@ of failure, so it can run slightly after the call that detected the loss has alr
 ```python
 # Save/restore scanner config around a monitoring session
 with scanner.monitoring_session():
-    scanner.set_close_call(aggressive_settings)
-    scanner.set_squelch(2)
+    with scanner.program_mode():
+        scanner.set_close_call(aggressive_settings)
+    scanner.set_squelch(2)  # VOL/SQL don't need program mode
     # ... monitor ...
 # Original settings restored automatically
 ```
@@ -992,7 +1000,7 @@ All exceptions inherit from `UnidenError`, so `except UnidenError:` catches ever
 | `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
 | `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
 | `on_status_change` | Callback: `(ScannerStatus) -> None`, fired whenever polled status changes (`signal_strength` excluded from the comparison) |
-| `on_monitor_stopped` | Callback: `(Exception \| None) -> None`, fired once when the poll loop exits — the only signal that the background thread died. Argument is `None` for a clean `stop()`, or the exception that ended the loop |
+| `on_monitor_stopped` | Callback: `(Exception \| None) -> None`, fired once per poll thread when it exits (a thread superseded by a later `start()` also reports) — the only signal that the background thread died. Argument is `None` for a clean `stop()`, or the exception that ended the loop |
 | `status` | Last polled `ScannerStatus`, or `None` before the first poll |
 | `is_running` | True if polling thread is active |
 | `is_receiving` | True if scanner is receiving |
@@ -1009,6 +1017,11 @@ with scanner.program_mode():
     scanner.set_channel(ch3)
 # Exits program mode automatically
 ```
+
+Program-mode getters and setters called outside a `program_mode()` block leave the scanner in
+program mode (the display shows "Remote Mode" and scanning stops) until `exit_program_mode()`,
+`close()`, or the end of a `program_mode()` block. Wrap them in `program_mode()` when scanning
+should resume.
 
 #### Frequency
 

@@ -429,6 +429,24 @@ class TestSnapshotRestore:
         with scanner.monitoring_session():
             assert not scanner._in_program_mode
 
+    def test_readme_monitoring_session_example_leaves_program_mode(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        """The README example: settings written inside program_mode(), then back to scanning."""
+        from uniden_scanner.models import CloseCallSettings
+
+        self._queue_snapshot_responses(mock_transport)
+        mock_transport.queue_response("PRG,OK")
+        mock_transport.queue_response("CLC,OK")
+        mock_transport.queue_response("EPG,OK")
+        mock_transport.queue_response("SQL,OK")
+        self._queue_restore_responses(mock_transport)
+        with scanner.monitoring_session():
+            with scanner.program_mode():
+                scanner.set_close_call(CloseCallSettings())
+            scanner.set_squelch(2)
+            assert not scanner.in_program_mode
+
     def test_body_exception_preserved_when_restore_also_fails(
         self,
         scanner: Scanner,
