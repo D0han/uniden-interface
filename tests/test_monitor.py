@@ -1784,6 +1784,35 @@ class TestOnMonitorStopped:
         reason = callback.call_args[0][0]
         assert isinstance(reason, ConnectionLostError)
 
+    def test_stop_waits_for_self_terminated_thread_callback(
+        self, mock_transport: MockTransport, wait_until: Callable[..., bool]
+    ) -> None:
+        mock_transport.open()
+        scanner = Scanner(mock_transport)
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+
+        monitor = ScannerMonitor(scanner, MonitorConfig(poll_interval=0.01))
+        done = threading.Event()
+
+        def slow_callback(_exc: Exception | None) -> None:
+            time.sleep(0.3)
+            done.set()
+
+        monitor.on_monitor_stopped = slow_callback
+        monitor.start()
+        assert wait_until(lambda: not monitor.is_running, timeout=2.0)
+        monitor.stop()
+
+        assert done.is_set()
+        assert monitor._last_thread is not None
+        assert not monitor._last_thread.is_alive()
+
+    def test_stop_on_never_started_monitor_is_noop(self, mock_transport: MockTransport) -> None:
+        mock_transport.open()
+        monitor = ScannerMonitor(Scanner(mock_transport))
+        monitor.stop()
+        assert monitor._last_thread is None
+
     def test_three_consecutive_timeouts_fires_with_connection_lost(
         self, mock_transport: MockTransport, wait_until: Callable[..., bool]
     ) -> None:

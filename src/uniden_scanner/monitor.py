@@ -99,6 +99,7 @@ class ScannerMonitor:
         self._config = config or MonitorConfig()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._last_thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._last_status: ScannerStatus | None = None
         self._current_tx: TransmissionEvent | None = None
@@ -136,7 +137,7 @@ class ScannerMonitor:
             self._debounce_closed_at = None
             self._reset_rssi()
             self._stop_event = threading.Event()
-            self._thread = threading.Thread(
+            self._thread = self._last_thread = threading.Thread(
                 target=self._run, args=(self._stop_event,), name="uniden-monitor", daemon=True
             )
             self._thread.start()
@@ -150,10 +151,20 @@ class ScannerMonitor:
         lock across a full GLF drain — seconds for a large list) can delay the
         poll thread past that budget; if so, the thread is left referenced and a
         subsequent :meth:`start` cleanly replaces it.
+
+        Also waits (within the same bound) for a thread that already ended on
+        its own, for example after a lost connection, including its
+        ``on_monitor_stopped`` callback. So once ``stop()`` returns, no monitor
+        thread or callback is still running against the scanner, unless the 5 s
+        bound was hit. A generation that itself called :meth:`start` from
+        ``on_monitor_stopped`` is not joined (only the newest generation is).
         """
         with self._lock:
             self._stop_event.set()
-            thread = self._thread
+            # _run nulls self._thread *before* on_monitor_stopped (so a callback
+            # can restart), so after a self-terminated loop fall back to the most
+            # recent generation.
+            thread = self._thread or self._last_thread
         if thread is None:
             return
         if thread is threading.current_thread():
