@@ -133,13 +133,19 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
 
 
 class _CliWarningHandler(logging.Handler):
-    """Print library warnings as one-line "Warning:" messages, without tracebacks."""
+    """Print library warnings/errors as one-line messages, without tracebacks."""
 
     def emit(self, record: logging.LogRecord) -> None:
-        msg = record.getMessage()
-        if record.exc_info and record.exc_info[1] is not None:
-            msg = f"{msg}: {record.exc_info[1]}"
-        click.echo(f"Warning: {msg}", err=True)  # resolves sys.stderr at emit time
+        try:
+            msg = record.getMessage()
+            if record.exc_info and record.exc_info[1] is not None:
+                msg = f"{msg}: {record.exc_info[1]}"
+            prefix = "Error" if record.levelno >= logging.ERROR else "Warning"
+            click.echo(f"{prefix}: {msg}", err=True)  # resolves sys.stderr at emit time
+        except RecursionError:
+            raise
+        except Exception:
+            self.handleError(record)
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})

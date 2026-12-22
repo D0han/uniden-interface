@@ -1643,6 +1643,59 @@ class TestCliWarningHandler:
         handlers = logging.getLogger("uniden_scanner").handlers
         assert not any(isinstance(h, _CliWarningHandler) for h in handlers)
 
+    def test_warning_handler_swallows_broken_stderr(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import logging
+        import sys
+
+        from uniden_scanner.cli import _CliWarningHandler
+
+        class _RaisingStream:
+            def write(self, _s: str) -> int:
+                raise BrokenPipeError
+
+            def flush(self) -> None:
+                raise BrokenPipeError
+
+        logger = logging.getLogger("uniden_scanner.test_r13")
+        handler = _CliWarningHandler(logging.WARNING)
+        logger.addHandler(handler)
+        try:
+            monkeypatch.setattr(sys, "stderr", _RaisingStream())
+            logger.warning("x")  # must not raise
+        finally:
+            logger.removeHandler(handler)
+
+    def test_warning_handler_propagates_recursion_error(self) -> None:
+        import logging
+
+        from uniden_scanner.cli import _CliWarningHandler
+
+        class _Record(logging.LogRecord):
+            def getMessage(self) -> str:  # noqa: N802
+                raise RecursionError
+
+        record = _Record("n", logging.WARNING, __file__, 1, "x", None, None)
+        with pytest.raises(RecursionError):
+            _CliWarningHandler(logging.WARNING).emit(record)
+
+    def test_warning_handler_labels_error_records(self, capsys: pytest.CaptureFixture[str]) -> None:
+        import logging
+
+        from uniden_scanner.cli import _CliWarningHandler
+
+        handler = _CliWarningHandler(logging.WARNING)
+        handler.handle(
+            logging.makeLogRecord({"msg": "boom", "levelno": logging.ERROR, "levelname": "ERROR"})
+        )
+        handler.handle(
+            logging.makeLogRecord(
+                {"msg": "hmm", "levelno": logging.WARNING, "levelname": "WARNING"}
+            )
+        )
+        err = capsys.readouterr().err
+        assert err.startswith("Error: boom")
+        assert "Warning: hmm" in err
+
 
 class TestAutoDetect:
     @patch("uniden_scanner.cli.Scanner.connect")
