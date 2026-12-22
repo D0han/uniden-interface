@@ -1387,6 +1387,32 @@ class TestBulkOperations:
         assert "CIN,1,Test,01553125,FM,0,2,0,0" in sent
         assert uploaded == 1
 
+    def test_upload_channels_validates_all_before_first_write(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        channels = [
+            Channel(
+                index=i,
+                name=f"Ch{i}",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+            for i in (1, 2, 3)
+        ]
+        channels.append(
+            Channel(
+                index=4,
+                name="bad,name",
+                frequency=Frequency.from_mhz("155.3125"),
+                modulation=Modulation.FM,
+                delay=Delay.TWO,
+            )
+        )
+        with pytest.raises(ValidationError, match="channel 4"):
+            scanner_in_prg.upload_channels(channels)
+        assert mock_transport.get_sent() == []
+
     def test_upload_channels_include_empty(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:

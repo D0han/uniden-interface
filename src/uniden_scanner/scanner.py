@@ -878,20 +878,24 @@ class Scanner:
     ) -> int:
         """Upload channels to the scanner. Returns the number of channels written.
 
-        A raising progress_callback aborts the operation; channels already
-        written stay written.
+        Every channel is validated before the first write, so a bad channel does not
+        leave a partial upload. A raising progress_callback aborts the operation;
+        channels already written stay written.
         """
-        total = sum(1 for ch in channels if not ch.is_empty) if skip_empty else len(channels)
+        to_write = [ch for ch in channels if not (skip_empty and ch.is_empty)]
+        for ch in to_write:
+            try:
+                validate_channel_index(ch.index)
+                validate_channel_name(ch.name)
+                validate_delay(ch.delay)
+                validate_ctcss_dcs(ch.ctcss_dcs)
+                if not ch.is_empty:
+                    validate_frequency_range(ch.frequency.raw)
+            except ValidationError as exc:
+                raise ValidationError(f"channel {ch.index}: {exc}") from exc
+        total = len(to_write)
         uploaded = 0
-        for ch in channels:
-            if skip_empty and ch.is_empty:
-                continue
-            validate_channel_index(ch.index)
-            validate_channel_name(ch.name)
-            validate_delay(ch.delay)
-            validate_ctcss_dcs(ch.ctcss_dcs)
-            if not ch.is_empty:
-                validate_frequency_range(ch.frequency.raw)
+        for ch in to_write:
             try:
                 self._program_execute("CIN", ch.to_wire_params())
             except UnidenError as exc:
