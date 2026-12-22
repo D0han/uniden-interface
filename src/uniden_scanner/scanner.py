@@ -109,7 +109,7 @@ class Scanner:
             tuple[Callable[[ConnectionLostError], None], ConnectionLostError] | None
         ) = None
         self._lost_cb = threading.local()
-        self.on_connection_lost: Callable[[TransportError], None] | None = None
+        self.on_connection_lost: Callable[[ConnectionLostError], None] | None = None
 
     @property
     def _in_lost_callback(self) -> bool:

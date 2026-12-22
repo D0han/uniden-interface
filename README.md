@@ -764,10 +764,11 @@ if not scanner.ping():
 scanner.on_connection_lost = lambda err: print(f"Lost connection: {err}")
 ```
 
-`on_connection_lost` is typed `Callable[[TransportError], None]` but in practice only ever
-fires for `ConnectionLostError` (a `TransportError` subclass) — a plain timeout does not trigger
-it. It fires after the internal scanner lock is fully released, not synchronously at the point
-of failure, so it can run slightly after the call that detected the loss has already raised.
+`on_connection_lost` is typed `Callable[[ConnectionLostError], None]` and fires only
+for `ConnectionLostError`. A plain timeout does not trigger it. A callback written to accept
+`TransportError` still type-checks. It fires after the internal scanner lock is fully
+released, not synchronously at the point of failure, so it can run slightly after the call
+that detected the loss has already raised.
 
 #### Snapshot and restore
 
@@ -982,7 +983,7 @@ The five `*_channels_*` import/export methods are `@staticmethod` — call them 
 `Scanner.export_channels_csv(channels)` without a live connection, e.g. to convert files
 offline.
 
-Also on `Scanner`: `on_connection_lost` — a `Callable[[TransportError], None] | None` callback
+Also on `Scanner`: `on_connection_lost` — a `Callable[[ConnectionLostError], None] | None` callback
 (see [Connection resilience](#connection-resilience) above).
 
 #### Exceptions

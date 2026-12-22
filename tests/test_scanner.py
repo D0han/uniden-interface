@@ -2541,6 +2541,21 @@ class TestConnectionLostCallback:
             scanner.get_model()
         assert len(seen) == 1
 
+    def test_callback_accepting_transport_error_receives_connection_lost_error(
+        self, scanner: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_error(ConnectionLostError("unplugged"))
+        seen: list[TransportError] = []
+
+        def cb(err: TransportError) -> None:
+            seen.append(err)
+
+        scanner.on_connection_lost = cb
+        with pytest.raises(ConnectionLostError):
+            scanner.get_model()
+        assert len(seen) == 1
+        assert isinstance(seen[0], ConnectionLostError)
+
     def test_reentrant_callback_does_not_recurse(
         self, scanner: Scanner, mock_transport: MockTransport
     ) -> None:
