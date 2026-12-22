@@ -64,10 +64,14 @@ class ProtocolHandler:
         if params:
             parts.extend(params)
         wire = ",".join(parts) + "\r"
+        try:
+            data = wire.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise ValidationError(f"Command contains non-ASCII characters: {exc}") from exc
 
         self.drain_if_needed()
 
-        self._transport.write(wire.encode("ascii"))
+        self._transport.write(data)
 
         # Read response
         raw = self._transport.read_until(b"\r", MAX_FRAME_BYTES)

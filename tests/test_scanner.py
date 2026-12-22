@@ -2867,3 +2867,11 @@ class TestEchoedIndexCheck:
         mock_transport.queue_response("CIN,6,,00000000,AUTO,0,2,0,0")
         scanner_in_prg.get_channel(6)
         assert mock_transport.get_sent() == ["CIN,6"]
+
+
+def test_execute_raw_non_ascii_raises_validation_error(
+    scanner: Scanner, mock_transport: MockTransport
+) -> None:
+    with pytest.raises(ValidationError, match="non-ASCII"):
+        scanner.execute_raw("MDL", ["\u00e9"])
+    assert mock_transport.get_sent() == []

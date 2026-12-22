@@ -74,6 +74,21 @@ class TestFramingGuard:
             protocol.execute("VOL\r", ["5"])
         assert transport.get_sent() == []
 
+    def test_non_ascii_param_rejected_without_writing(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        with pytest.raises(ValidationError, match="non-ASCII"):
+            protocol.execute("MDL", ["\u00e9"])
+        assert transport.get_sent() == []
+
+    def test_non_ascii_rejection_does_not_consume_pending_drain(
+        self, transport: MockTransport, protocol: ProtocolHandler
+    ) -> None:
+        protocol.mark_drain()
+        with pytest.raises(ValidationError, match="non-ASCII"):
+            protocol.execute("MDL", ["\u00e9"])
+        assert transport.reset_input_buffer_calls == 0
+
     def test_valid_command_round_trips_unchanged(
         self, transport: MockTransport, protocol: ProtocolHandler
     ) -> None:

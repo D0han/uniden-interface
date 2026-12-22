@@ -481,7 +481,8 @@ class Scanner:
         """Send an arbitrary command and return raw parsed response fields.
 
         Thread-safe but performs no program-mode management. Framing-character
-        validation is enforced one layer down by ProtocolHandler.execute.
+        and ASCII validation are enforced one layer down by ProtocolHandler.execute
+        (ValidationError).
         """
         return self._execute(command, params)
 
