@@ -8,6 +8,10 @@ Wire format uses integer codes:
 
 from __future__ import annotations
 
+import decimal
+import re
+from decimal import Decimal
+
 # Special codes
 CTCSS_DCS_NONE = 0
 CTCSS_DCS_SEARCH = 127
@@ -219,6 +223,29 @@ def is_valid_wire_code(code: int) -> bool:
 _SPECIAL_BY_NAME: dict[str, int] = {v.lower(): k for k, v in SPECIAL_CODES.items()}
 
 
+_ONE_DECIMAL = Decimal("0.1")
+_MAX_CTCSS_ADJUSTED_EXPONENT = 3
+
+
+def _ctcss_display_to_wire(raw: str) -> int:
+    """Parse the frequency part of a "CTCSS <freq>[ Hz]" display string.
+
+    Accepts integers ("100"), one decimal place ("100.0") and a case-insensitive "Hz"
+    suffix. Never rounds: "67.05" is rejected rather than treated as 67.0.
+    """
+    text = re.sub(r"\s*hz\s*$", "", raw.strip(), flags=re.IGNORECASE)
+    try:
+        d = Decimal(text)
+        if not d.is_finite() or d.adjusted() > _MAX_CTCSS_ADJUSTED_EXPONENT:
+            raise ValueError
+        q = d.quantize(_ONE_DECIMAL)
+        if q != d:
+            raise ValueError
+    except (decimal.DecimalException, ValueError):
+        raise ValueError(f"Unknown CTCSS frequency: {raw!r}") from None
+    return ctcss_freq_to_wire(f"{q}")
+
+
 def display_to_wire_code(text: str) -> int:
     """Convert a display string or raw integer string to a wire code.
 
@@ -254,8 +281,7 @@ def display_to_wire_code(text: str) -> int:
 
     # "CTCSS 110.9" or "CTCSS 110.9 Hz"
     if lower.startswith("ctcss"):
-        freq = text[5:].strip().removesuffix("Hz").removesuffix("hz").strip()
-        return ctcss_freq_to_wire(freq)
+        return _ctcss_display_to_wire(text[5:])
 
     # "DCS 023" or "DCS 23"
     if lower.startswith("dcs"):

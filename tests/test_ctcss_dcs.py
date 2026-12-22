@@ -169,3 +169,36 @@ class TestIsValidWireCode:
     def test_invalid(self) -> None:
         assert not is_valid_wire_code(50)
         assert not is_valid_wire_code(999)
+
+
+class TestCtcssDisplayLeniency:
+    @pytest.mark.parametrize(
+        ("text", "wire"),
+        [
+            ("CTCSS 67", 64),
+            ("CTCSS 67.0", 64),
+            ("CTCSS 100", 76),
+            ("CTCSS 67.0HZ", 64),
+            ("CTCSS 67.0 Hz", 64),
+            ("ctcss 100.00", 76),
+        ],
+    )
+    def test_accepted(self, text: str, wire: int) -> None:
+        assert display_to_wire_code(text) == wire
+
+    @pytest.mark.parametrize(
+        "text",
+        ["CTCSS 67.05", "CTCSS abc", "CTCSS inf", "CTCSS NaN", "CTCSS 1e999999", "CTCSS 68"],
+    )
+    def test_rejected(self, text: str) -> None:
+        with pytest.raises(ValueError, match="Unknown CTCSS frequency"):
+            display_to_wire_code(text)
+
+    def test_csv_import_accepts_integer_ctcss_display(self) -> None:
+        from uniden_scanner.channels_io import import_channels_csv
+
+        csv_text = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\n"
+            "1,Test,155.3125,1553125,FM,CTCSS 100,2,False,False\n"
+        )
+        assert import_channels_csv(csv_text)[0].ctcss_dcs == 76
