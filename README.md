@@ -105,9 +105,12 @@ The `--port` option also accepts pyserial URL schemes for remote and virtual con
 uniden-scanner -p socket://192.168.1.10:54321 info
 ```
 
-**Exit codes:** `0` on success. `1` for runtime/validation failures (transport errors, bad
-input, scanner-reported errors) — the message and a `Hint:` line go to stderr. `2` for CLI
-usage errors (missing/invalid arguments), formatted by Click.
+**Exit codes:** `0` on success. `2` for usage errors, reported by Click before the CLI
+connects: a missing or malformed argument, or a value outside what the scanner accepts (for
+example `volume 16`, `channel 501`, a group mask that isn't ten `0`/`1` characters, or a
+frequency outside 25–512 MHz). `1` for errors found while the command runs: transport and
+scanner-reported errors, local file read/write failures, and invalid content in an `upload`
+file. The message, and for device errors a `Hint:` line, go to stderr.
 
 ### `info` — Show model and firmware version
 
@@ -430,7 +433,7 @@ uniden-scanner custom-search 1 144.0000 148.0000
 ```
 
 `INDEX` must be 1-10. Both `LOW` and `HIGH` must be provided together (in MHz), or omitted to
-show the current range.
+show the current range. `LOW` must not exceed `HIGH`. Values are checked before connecting.
 
 ### `lockout` — Manage global frequency lockout list
 
@@ -445,6 +448,9 @@ uniden-scanner lockout remove 155.0000
 | `lockout list` | Show all locked-out frequencies |
 | `lockout add FREQ` | Add a frequency (MHz) to the lockout list |
 | `lockout remove FREQ` | Remove a frequency (MHz) from the lockout list |
+
+`FREQ` must be 25–512 MHz. The confirmation echoes it normalised to four decimals (e.g.
+`155.0000`).
 
 ### Importing from CHIRP (Baofeng UV-5R)
 

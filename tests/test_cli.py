@@ -1854,3 +1854,56 @@ class TestAutoDetect:
         assert result.exit_code == 1
         assert "Error:" in result.output
         assert "port: /dev/test" in result.output
+
+
+class TestPreConnectValidation:
+    """Malformed or out-of-range arguments exit 2 before the CLI connects."""
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            (["volume", "16"], "Volume must be 0-15"),
+            (["squelch", "16"], "Squelch must be 0-15"),
+            (["contrast", "0"], "Contrast must be 1-15"),
+            (["charge-time", "17"], "Charge time must be 1-16"),
+            (["channel", "0"], "Channel index must be 1-500"),
+            (["delete-channel", "501"], "Channel index must be 1-500"),
+            (["set-channel", "501", "--name", "X"], "Channel index must be 1-500"),
+            (["custom-search", "11"], "Custom search index must be 1-10"),
+            (["set-channel", "1", "--name", "a,b"], "commas"),
+            (["set-channel", "1", "--name", "x" * 17], "max 16 chars"),
+            (["set-channel", "1", "--ctcss-dcs", "9999"], "Invalid CTCSS/DCS wire code"),
+            (["lockout", "add", "abc"], "Invalid frequency"),
+            (["lockout", "add", "600"], "outside 25.0000-512.0000 MHz"),
+            (["lockout", "remove", "0"], "outside 25.0000-512.0000 MHz"),
+            (["set-channel", "1", "--frequency", "1e999"], "Invalid frequency"),
+            (["custom-search", "1", "600", "700"], "outside 25.0000-512.0000 MHz"),
+            (["custom-search", "1", "148", "144"], "LOW_MHZ must be <= HIGH_MHZ"),
+        ],
+    )
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_bad_argument_exits_2_without_connecting(
+        self, mock_connect: MagicMock, args: list[str], expected: str
+    ) -> None:
+        result = CliRunner().invoke(main, [*_T, *args])
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert expected in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_set_channel_zero_frequency_means_empty(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_channel.return_value = Channel(index=1)
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "set-channel", "1", "--frequency", "0"])
+        assert result.exit_code == 0
+        assert mock_scanner.set_channel.call_args.args[0].frequency.raw == 0
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_lockout_add_echoes_normalised_frequency(self, mock_connect: MagicMock) -> None:
+        mock_connect.return_value = _make_mock_scanner()
+
+        result = CliRunner().invoke(main, [*_T, "lockout", "add", "155"])
+        assert result.exit_code == 0
+        assert "Locked out 155.0000 MHz" in result.output

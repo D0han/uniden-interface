@@ -6,9 +6,9 @@ import logging
 import os
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import click
 
@@ -37,6 +37,18 @@ from uniden_scanner.models import (
     ServiceSearchGroup,
 )
 from uniden_scanner.scanner import Scanner
+from uniden_scanner.validators import (
+    FREQ_MAX_RAW,
+    FREQ_MIN_RAW,
+    validate_channel_index,
+    validate_channel_name,
+    validate_charge_time,
+    validate_contrast,
+    validate_ctcss_dcs,
+    validate_custom_search_index,
+    validate_squelch,
+    validate_volume,
+)
 
 _BACKLIGHT_NAMES: dict[str, BacklightMode] = {
     "off": BacklightMode.ALWAYS_OFF,
@@ -91,6 +103,61 @@ class _BitmaskType(_BitmaskBase):
 
 _GROUP_MASK = _BitmaskType(10, require_any=True)
 _BANDS_MASK = _BitmaskType(5, require_any=False)
+
+_V = TypeVar("_V")
+
+
+def _validated_by(
+    validator: Callable[[_V], None],
+) -> Callable[[click.Context, click.Parameter, _V | None], _V | None]:
+    """Run a library validator at parse time, so bad values exit 2 before connecting."""
+
+    def callback(ctx: click.Context, param: click.Parameter, value: _V | None) -> _V | None:
+        if value is not None:
+            try:
+                validator(value)
+            except ValidationError as exc:
+                raise click.BadParameter(str(exc), ctx=ctx, param=param) from None
+        return value
+
+    return callback
+
+
+if TYPE_CHECKING:
+    _MhzBase = click.ParamType[Frequency]
+else:
+    _MhzBase = click.ParamType
+
+
+class _MhzType(_MhzBase):
+    """A MHz value converted to Frequency at parse time (exit 2 on error)."""
+
+    name = "mhz"
+
+    def __init__(self, allow_empty: bool) -> None:
+        self.allow_empty = allow_empty
+
+    def convert(
+        self, value: Any, param: click.Parameter | None, ctx: click.Context | None
+    ) -> Frequency:
+        try:
+            freq = Frequency.from_mhz(str(value))
+        except ValidationError as exc:
+            self.fail(str(exc), param, ctx)
+        if freq.is_empty and self.allow_empty:
+            return freq
+        if not FREQ_MIN_RAW <= freq.raw <= FREQ_MAX_RAW:
+            self.fail(
+                f"{value!r} is outside {Frequency(raw=FREQ_MIN_RAW)}-"
+                f"{Frequency(raw=FREQ_MAX_RAW)} MHz",
+                param,
+                ctx,
+            )
+        return freq
+
+
+_MHZ = _MhzType(allow_empty=True)  # set-channel --frequency, custom-search bounds
+_MHZ_NONZERO = _MhzType(allow_empty=False)  # lockout add/remove (the library rejects 0)
 
 
 def _bits_str(bits: list[bool]) -> str:
@@ -285,7 +352,7 @@ def status(ctx: click.Context, extended: bool) -> None:
 
 
 @main.command()
-@click.argument("level", required=False, type=int)
+@click.argument("level", required=False, type=int, callback=_validated_by(validate_volume))
 @click.pass_context
 def volume(ctx: click.Context, level: int | None) -> None:
     """Get or set volume (0-15)."""
@@ -298,7 +365,7 @@ def volume(ctx: click.Context, level: int | None) -> None:
 
 
 @main.command()
-@click.argument("level", required=False, type=int)
+@click.argument("level", required=False, type=int, callback=_validated_by(validate_squelch))
 @click.pass_context
 def squelch(ctx: click.Context, level: int | None) -> None:
     """Get or set squelch (0-15)."""
@@ -311,7 +378,7 @@ def squelch(ctx: click.Context, level: int | None) -> None:
 
 
 @main.command()
-@click.argument("index", type=int)
+@click.argument("index", type=int, callback=_validated_by(validate_channel_index))
 @click.pass_context
 def channel(ctx: click.Context, index: int) -> None:
     """Show channel info."""
@@ -465,7 +532,7 @@ def backlight(ctx: click.Context, mode: str | None) -> None:
 
 
 @main.command()
-@click.argument("level", required=False, type=int)
+@click.argument("level", required=False, type=int, callback=_validated_by(validate_contrast))
 @click.pass_context
 def contrast(ctx: click.Context, level: int | None) -> None:
     """Get or set display contrast (1-15)."""
@@ -478,7 +545,7 @@ def contrast(ctx: click.Context, level: int | None) -> None:
 
 
 @main.command("charge-time")
-@click.argument("hours", required=False, type=int)
+@click.argument("hours", required=False, type=int, callback=_validated_by(validate_charge_time))
 @click.pass_context
 def charge_time(ctx: click.Context, hours: int | None) -> None:
     """Get or set battery charge time in hours (1-16)."""
@@ -682,16 +749,18 @@ def custom_groups(ctx: click.Context, mask: list[bool] | None) -> None:
 
 
 @main.command("custom-search")
-@click.argument("index", type=int)
-@click.argument("low_mhz", required=False)
-@click.argument("high_mhz", required=False)
+@click.argument("index", type=int, callback=_validated_by(validate_custom_search_index))
+@click.argument("low_mhz", required=False, type=_MHZ)
+@click.argument("high_mhz", required=False, type=_MHZ)
 @click.pass_context
 def custom_search(
-    ctx: click.Context, index: int, low_mhz: str | None, high_mhz: str | None
+    ctx: click.Context, index: int, low_mhz: Frequency | None, high_mhz: Frequency | None
 ) -> None:
     """Get or set custom search range (INDEX, optional LOW_MHZ HIGH_MHZ)."""
     if (low_mhz is None) != (high_mhz is None):
         raise click.UsageError("Provide both LOW_MHZ and HIGH_MHZ, or neither.")
+    if low_mhz is not None and high_mhz is not None and low_mhz.raw > high_mhz.raw:
+        raise click.UsageError("LOW_MHZ must be <= HIGH_MHZ.")
 
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         if low_mhz is None:
@@ -699,23 +768,30 @@ def custom_search(
             click.echo(f"Range {index}: {r.lower} - {r.upper} MHz")
         else:
             assert high_mhz is not None  # enforced by the XOR guard above
-            lower = Frequency.from_mhz(low_mhz)
-            upper = Frequency.from_mhz(high_mhz)
-            s.set_custom_search_range(CustomSearchRange(index=index, lower=lower, upper=upper))
+            s.set_custom_search_range(CustomSearchRange(index=index, lower=low_mhz, upper=high_mhz))
             click.echo(f"Range {index} set to {low_mhz} - {high_mhz} MHz")
 
 
 @main.command("set-channel")
-@click.argument("index", type=int)
-@click.option("--frequency", "frequency_mhz", default=None, help="Frequency in MHz")
-@click.option("--name", default=None, help="Channel name")
+@click.argument("index", type=int, callback=_validated_by(validate_channel_index))
+@click.option("--frequency", "frequency", type=_MHZ, default=None, help="Frequency in MHz")
+@click.option(
+    "--name", default=None, callback=_validated_by(validate_channel_name), help="Channel name"
+)
 @click.option(
     "--modulation",
     type=click.Choice(["AUTO", "AM", "FM", "NFM"]),
     default=None,
     help="Modulation",
 )
-@click.option("--ctcss-dcs", "ctcss_dcs", type=int, default=None, help="CTCSS/DCS code")
+@click.option(
+    "--ctcss-dcs",
+    "ctcss_dcs",
+    type=int,
+    default=None,
+    callback=_validated_by(validate_ctcss_dcs),
+    help="CTCSS/DCS code",
+)
 @click.option(
     "--delay",
     type=click.Choice(["-10", "-5", "0", "1", "2", "3", "4", "5"]),
@@ -730,7 +806,7 @@ def custom_search(
 def set_channel(
     ctx: click.Context,
     index: int,
-    frequency_mhz: str | None,
+    frequency: Frequency | None,
     name: str | None,
     modulation: str | None,
     ctcss_dcs: int | None,
@@ -741,8 +817,8 @@ def set_channel(
     """Read-modify-write a channel (only specified fields are changed)."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
         ch = s.get_channel(index)
-        if frequency_mhz is not None:
-            ch.frequency = Frequency.from_mhz(frequency_mhz)
+        if frequency is not None:
+            ch.frequency = frequency
         if name is not None:
             ch.name = name
         if modulation is not None:
@@ -760,7 +836,7 @@ def set_channel(
 
 
 @main.command("delete-channel")
-@click.argument("index", type=int)
+@click.argument("index", type=int, callback=_validated_by(validate_channel_index))
 @click.pass_context
 def delete_channel(ctx: click.Context, index: int) -> None:
     """Delete a channel by index."""
@@ -801,22 +877,20 @@ def lockout_list(ctx: click.Context) -> None:
 
 
 @lockout.command("add")
-@click.argument("frequency_mhz")
+@click.argument("frequency_mhz", type=_MHZ_NONZERO)
 @click.pass_context
-def lockout_add(ctx: click.Context, frequency_mhz: str) -> None:
+def lockout_add(ctx: click.Context, frequency_mhz: Frequency) -> None:
     """Add a frequency to the lockout list."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
-        freq = Frequency.from_mhz(frequency_mhz)
-        s.lock_frequency(freq)
+        s.lock_frequency(frequency_mhz)
         click.echo(f"Locked out {frequency_mhz} MHz")
 
 
 @lockout.command("remove")
-@click.argument("frequency_mhz")
+@click.argument("frequency_mhz", type=_MHZ_NONZERO)
 @click.pass_context
-def lockout_remove(ctx: click.Context, frequency_mhz: str) -> None:
+def lockout_remove(ctx: click.Context, frequency_mhz: Frequency) -> None:
     """Remove a frequency from the lockout list."""
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
-        freq = Frequency.from_mhz(frequency_mhz)
-        s.unlock_frequency(freq)
+        s.unlock_frequency(frequency_mhz)
         click.echo(f"Removed {frequency_mhz} MHz from lockout")
