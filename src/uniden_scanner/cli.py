@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -326,24 +327,32 @@ def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> N
     """Upload channels from file (use '-' for stdin)."""
     with _handle_errors(ctx.obj["port"], ctx.obj):
         if input_file == "-":
-            text = click.get_text_stream("stdin").read(MAX_IMPORT_FILE_BYTES + 1)
-            if len(text) > MAX_IMPORT_FILE_BYTES:
+            label = "Standard input"
+            data = sys.stdin.buffer.read(MAX_IMPORT_FILE_BYTES + 1)
+            if len(data) > MAX_IMPORT_FILE_BYTES:
                 raise click.BadParameter(
                     f"Input exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
                     param_hint="'INPUT_FILE'",
                 )
         else:
+            label = f"File '{input_file}'"
             if not os.path.exists(input_file):
                 raise click.BadParameter(
                     f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
                 )
-            with open(input_file, encoding="utf-8") as f:
-                text = f.read(MAX_IMPORT_FILE_BYTES + 1)
-            if len(text) > MAX_IMPORT_FILE_BYTES:
+            with open(input_file, "rb") as f:
+                data = f.read(MAX_IMPORT_FILE_BYTES + 1)
+            if len(data) > MAX_IMPORT_FILE_BYTES:
                 raise click.BadParameter(
                     f"File '{input_file}' exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
                     param_hint="'INPUT_FILE'",
                 )
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValidationError(
+                f"{label} is not valid UTF-8 text (byte {exc.start}: {exc.reason})"
+            ) from exc
         with _get_scanner(ctx) as s:
             if fmt == "csv":
                 channels = s.import_channels_csv(text)

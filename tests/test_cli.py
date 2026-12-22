@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -172,6 +173,7 @@ class TestCLI:
         assert result.exit_code == 1
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
+        assert "port:" not in result.output
 
     def test_upload_open_oserror_gives_clean_error(self) -> None:
         """An OSError at open() time (file vanishes after the exists check) stays inside
@@ -201,9 +203,9 @@ class TestCLI:
             def __exit__(self, *exc: object) -> bool:
                 return False
 
-            def read(self, size: int = -1) -> str:
+            def read(self, size: int = -1) -> bytes:
                 read_sizes.append(size)
-                return "x" * (MAX_IMPORT_FILE_BYTES + 1)
+                return b"x" * (MAX_IMPORT_FILE_BYTES + 1)
 
         runner = CliRunner()
         with runner.isolated_filesystem():
@@ -1444,6 +1446,48 @@ class TestUploadStdin:
         assert result.exit_code != 0
         assert "import limit" in result.output
         mock_connect.assert_not_called()
+
+
+class TestUploadByteCap:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_cap_counts_bytes_not_characters_stdin(self, mock_connect: MagicMock) -> None:
+        runner = CliRunner()
+        with patch("uniden_scanner.cli.MAX_IMPORT_FILE_BYTES", 10):
+            result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input="\u00e9" * 6)
+        assert result.exit_code != 0
+        assert "import limit" in result.output
+        mock_connect.assert_not_called()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_cap_counts_bytes_not_characters_file(
+        self, mock_connect: MagicMock, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "ch.csv"
+        path.write_text("\u00e9" * 6, encoding="utf-8")
+        runner = CliRunner()
+        with patch("uniden_scanner.cli.MAX_IMPORT_FILE_BYTES", 10):
+            # the size pre-check is on-disk bytes; the bounded read must also trip
+            result = runner.invoke(main, [*_T, "upload", str(path)])
+        assert result.exit_code != 0
+        assert "import limit" in result.output
+        mock_connect.assert_not_called()
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_crlf_csv_still_imports(self, mock_connect: MagicMock) -> None:
+        from uniden_scanner.channels_io import import_channels_csv
+
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.import_channels_csv.side_effect = import_channels_csv
+        mock_connect.return_value = mock_scanner
+        csv_data = (
+            "index,name,frequency_mhz,frequency_raw,modulation,ctcss_dcs,delay,lockout,priority\r\n"
+            "1,Test,155.3125,1553125,FM,0,2,False,False\r\n"
+        )
+        runner = CliRunner()
+        result = runner.invoke(main, [*_T, "upload", "-f", "csv", "-"], input=csv_data)
+        assert result.exit_code == 0, result.output
+        channels = mock_scanner.upload_channels.call_args.args[0]
+        assert [c.name for c in channels] == ["Test"]
 
 
 class TestAutoDetect:
