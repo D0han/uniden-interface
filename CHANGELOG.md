@@ -7,6 +7,43 @@ PyPI, so version numbers track git tags rather than package releases.
 Reconstructed from git history — commit messages are the source of truth for exact detail; this
 file groups them by release and theme rather than reproducing every commit.
 
+## [2.3.6] - 2026-12-22
+
+### Fixed
+- CSV and CHIRP upload no longer crash with a raw `_csv.Error` traceback on files with bare-CR (classic
+  Mac) line endings, a regression in 2.3.5. Any CSV parsing error (for example a field over 128 KiB) is now a
+  clean validation error. CSV, CHIRP and JSON import also accept a leading UTF-8 BOM, as written by Excel's
+  "CSV UTF-8" and Windows Notepad.
+- JSON import reports an integer literal longer than 4300 digits as a validation error instead of
+  a bare `ValueError`.
+- CSV `ctcss_dcs` parsing strips the `Hz` suffix in linear time. A crafted 128 KiB field could previously
+  cost about two minutes of CPU (regression in 2.3.5).
+- `Frequency.from_mhz` rejects values that would otherwise be silently rounded (more than 28 significant
+  digits) or underflow to an empty frequency (`1e-999999999`), instead of accepting them.
+- The CLI's warning printer can no longer turn a warning into a fatal error when stderr is unwritable
+  (closed pipe, full disk), and error-level library messages are labelled `Error:`, not `Warning:`.
+- CHIRP import warnings show parsed values rather than raw field text, so control characters in a crafted
+  file cannot reach the terminal. `NaN`/`sNaN` frequencies give a plain "Invalid frequency" error.
+- `ScannerMonitor.stop()` now also waits for a monitor thread that ended on its own (for example after
+  a lost connection), including its `on_monitor_stopped` callback, so nothing is still running against the
+  scanner when `stop()` returns.
+- A malformed CIN/CSP reply, and a non-ASCII `send_raw` reply, now flag the input buffer for draining, as a
+  mismatched index already did, so one garbled frame does not desync the next command.
+- `download` to a directory fails immediately, before connecting. Write failures on the output file and
+  read failures on the upload file name the user's file and no longer carry the port/baud-rate suffix.
+
+### Changed
+- Development: pre-commit-hooks bumped to v6.0.0.
+
+### Documentation
+- Corrected the stdin upload cap unit (bytes), `execute_raw`'s non-ASCII `ValidationError`, the
+  meaning of `CommandError`, `stop()`'s join semantics, and the CIN/CSP desync and upload pre-validation
+  behaviour.
+
+### Tests
+- Fixed an intermittent failure in `test_start_while_already_running_is_idempotent`, and added a
+  suite-wide guard that fails the test that leaks a monitor thread.
+
 ## [2.3.5] - 2026-12-22
 
 ### Fixed
