@@ -1582,6 +1582,16 @@ class TestLocalFilesystemErrors:
         assert "port:" not in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
+    def test_filename_oserror_omits_connection_suffix(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = OSError(2, "No such file", "somefile")
+        mock_connect.return_value = mock_scanner
+        result = CliRunner().invoke(main, [*_T, "download", "-"])
+        assert result.exit_code == 1
+        assert "somefile" in result.output
+        assert "port:" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
     def test_non_filename_oserror_keeps_connection_suffix(self, mock_connect: MagicMock) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.side_effect = OSError("boom")
@@ -1589,6 +1599,55 @@ class TestLocalFilesystemErrors:
         result = CliRunner().invoke(main, [*_T, "download", "-"])
         assert result.exit_code == 1
         assert "port:" in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_to_directory_fails_before_connecting(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        os.mkdir("adir")
+        result = CliRunner().invoke(main, [*_T, "download", "adir"])
+        assert result.exit_code == 2
+        mock_connect.assert_not_called()
+        assert ".uniden-download" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_write_failure_names_users_path(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.return_value = []
+        mock_scanner.export_channels_csv.return_value = "x"
+        mock_connect.return_value = mock_scanner
+        real_fdopen = os.fdopen
+
+        def failing_fdopen(fd: int, *args: object, **kwargs: object) -> object:
+            f = real_fdopen(fd, *args, **kwargs)  # type: ignore[call-overload]
+            f.write = MagicMock(side_effect=OSError(28, "No space left on device"))
+            return f
+
+        with patch("uniden_scanner.cli.os.fdopen", side_effect=failing_fdopen):
+            result = CliRunner().invoke(main, [*_T, "download", "out.csv"])
+        assert result.exit_code == 1
+        assert "out.csv" in result.output
+        assert "port:" not in result.output
+        assert not list(tmp_path.glob(".uniden-download-*.tmp"))
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_upload_read_failure_names_users_path(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        Path("ch.csv").write_text("index,name\n", encoding="utf-8")
+        mock_connect.return_value = _make_mock_scanner()
+        broken = MagicMock()
+        broken.__enter__.return_value.read.side_effect = OSError(5, "Input/output error")
+        with patch("uniden_scanner.cli.open", return_value=broken):
+            result = CliRunner().invoke(main, [*_T, "upload", "ch.csv"])
+        assert result.exit_code == 1
+        assert "ch.csv" in result.output
+        assert "port:" not in result.output
 
 
 class TestCliWarningHandler:

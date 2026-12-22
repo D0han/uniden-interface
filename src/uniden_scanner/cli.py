@@ -307,6 +307,10 @@ def channel(ctx: click.Context, index: int) -> None:
 def download(ctx: click.Context, output: str, fmt: str) -> None:
     """Download all channels to file (use '-' for stdout)."""
     is_stdout = output == "-"
+    if not is_stdout and os.path.isdir(output):
+        # Fail before connecting: os.replace() onto a directory would only fail after
+        # all 500 channel reads, naming the temp file.
+        raise click.BadParameter(f"'{output}' is a directory.", param_hint="'OUTPUT'")
     with _handle_errors(ctx.obj["port"], ctx.obj), _get_scanner(ctx) as s:
 
         def progress(current: int, total: int) -> None:
@@ -340,10 +344,13 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
             if is_stdout:
                 click.echo(text, nl=False)
             else:
-                with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
-                    tmp_fd = -1  # the wrapper owns the fd now
-                    f.write(text)
-                os.replace(tmp_path, output)
+                try:
+                    with os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
+                        tmp_fd = -1  # the wrapper owns the fd now
+                        f.write(text)
+                    os.replace(tmp_path, output)
+                except OSError as e:
+                    raise click.FileError(output, hint=e.strerror or str(e)) from e
                 tmp_path = ""
                 click.echo(f"Saved {len(channels)} channels to {output}")
         finally:
@@ -380,8 +387,11 @@ def upload(ctx: click.Context, input_file: str, fmt: str, skip_empty: bool) -> N
                 raise click.BadParameter(
                     f"Path '{input_file}' does not exist.", param_hint="'INPUT_FILE'"
                 )
-            with open(input_file, "rb") as f:
-                data = f.read(MAX_IMPORT_FILE_BYTES + 1)
+            try:
+                with open(input_file, "rb") as f:
+                    data = f.read(MAX_IMPORT_FILE_BYTES + 1)
+            except OSError as e:
+                raise click.FileError(input_file, hint=e.strerror or str(e)) from e
             if len(data) > MAX_IMPORT_FILE_BYTES:
                 raise click.BadParameter(
                     f"File '{input_file}' exceeds the {MAX_IMPORT_FILE_BYTES}-byte import limit.",
