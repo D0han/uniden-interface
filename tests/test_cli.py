@@ -170,6 +170,7 @@ class TestCLI:
         assert result.exit_code == 1
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
+        assert "port:" not in result.output
 
     def test_upload_binary_file_gives_clean_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1533,6 +1534,26 @@ class TestUploadJsonOverflow:
         assert result.exit_code == 1
         assert "Error: JSON entry 1" in result.output
         assert "Traceback" not in result.output
+
+
+class TestLocalFilesystemErrors:
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_download_to_missing_directory_names_users_path(self, mock_connect: MagicMock) -> None:
+        mock_connect.return_value = _make_mock_scanner()
+        result = CliRunner().invoke(main, [*_T, "download", "/nonexistent_dir/x.csv"])
+        assert result.exit_code == 1
+        assert "x.csv" in result.output
+        assert ".uniden-download" not in result.output
+        assert "port:" not in result.output
+
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_non_filename_oserror_keeps_connection_suffix(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.download_all_channels.side_effect = OSError("boom")
+        mock_connect.return_value = mock_scanner
+        result = CliRunner().invoke(main, [*_T, "download", "-"])
+        assert result.exit_code == 1
+        assert "port:" in result.output
 
 
 class TestCliWarningHandler:

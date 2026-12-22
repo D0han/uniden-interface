@@ -124,7 +124,11 @@ def _handle_errors(port: str, ctx_obj: dict[str, object]) -> Iterator[None]:
         _silence_stdout()
         raise SystemExit(1) from None
     except (OSError, ValueError) as e:
-        click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
+        if isinstance(e, OSError) and e.filename is not None:
+            # Local filesystem error: the port/baudrate suffix would be misleading.
+            click.echo(f"Error: {e}", err=True)
+        else:
+            click.echo(f"Error: {e} ({_conn_info(port, ctx_obj)})", err=True)
         raise SystemExit(1) from None
 
 
@@ -311,9 +315,12 @@ def download(ctx: click.Context, output: str, fmt: str) -> None:
             # source. os.replace() swaps the destination's directory entry instead of following
             # it, so a symlink planted at `output` while the download runs cannot redirect the
             # write — a plain open(output, "w") here would follow it.
-            tmp_fd, tmp_path = tempfile.mkstemp(
-                dir=os.path.dirname(output) or ".", prefix=".uniden-download-", suffix=".tmp"
-            )
+            try:
+                tmp_fd, tmp_path = tempfile.mkstemp(
+                    dir=os.path.dirname(output) or ".", prefix=".uniden-download-", suffix=".tmp"
+                )
+            except OSError as e:
+                raise click.FileError(output, hint=e.strerror or str(e)) from e
 
         try:
             channels = s.download_all_channels(progress_callback=progress)
