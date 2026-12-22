@@ -9,6 +9,7 @@ instead of passing silently.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -94,7 +95,7 @@ class TestCliWireIntegration:
         assert "Traceback" not in result.output
 
     def test_upload_then_download_roundtrip_reflects_uploaded_channels(
-        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch
+        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """Catches upload_channels/download_all_channels signature drift.
 
@@ -110,36 +111,36 @@ class TestCliWireIntegration:
         _queue_wire_responses(monkeypatch, b"PRG,OK\r", b"CIN,OK\r", b"CIN,OK\r", b"EPG,OK\r")
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w", encoding="utf-8") as f:
-                f.write(csv_in)
-            upload_result = runner.invoke(main, [*_T, "upload", "ch.csv"])
-            assert upload_result.exit_code == 0
-            assert "Uploaded 2 channels" in upload_result.output
-            assert fake_serials[0].written == [
-                b"PRG\r",
-                b"CIN,1,Test,01553125,FM,0,2,0,0\r",
-                b"CIN,2,Fire,01543625,NFM,0,1,0,0\r",
-                b"EPG\r",
-            ]
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w", encoding="utf-8") as f:
+            f.write(csv_in)
+        upload_result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        assert upload_result.exit_code == 0
+        assert "Uploaded 2 channels" in upload_result.output
+        assert fake_serials[0].written == [
+            b"PRG\r",
+            b"CIN,1,Test,01553125,FM,0,2,0,0\r",
+            b"CIN,2,Fire,01543625,NFM,0,1,0,0\r",
+            b"EPG\r",
+        ]
 
-            download_responses = [b"PRG,OK\r"]
-            for i in range(1, 501):
-                if i == 1:
-                    download_responses.append(b"CIN,1,Test,01553125,FM,0,2,0,0\r")
-                elif i == 2:
-                    download_responses.append(b"CIN,2,Fire,01543625,NFM,0,1,0,0\r")
-                else:
-                    download_responses.append(f"CIN,{i},,00000000,AUTO,0,2,0,0\r".encode())
-            download_responses.append(b"EPG,OK\r")
-            _queue_wire_responses(monkeypatch, *download_responses)
+        download_responses = [b"PRG,OK\r"]
+        for i in range(1, 501):
+            if i == 1:
+                download_responses.append(b"CIN,1,Test,01553125,FM,0,2,0,0\r")
+            elif i == 2:
+                download_responses.append(b"CIN,2,Fire,01543625,NFM,0,1,0,0\r")
+            else:
+                download_responses.append(f"CIN,{i},,00000000,AUTO,0,2,0,0\r".encode())
+        download_responses.append(b"EPG,OK\r")
+        _queue_wire_responses(monkeypatch, *download_responses)
 
-            download_result = runner.invoke(main, [*_T, "download", "out.csv"])
-            assert download_result.exit_code == 0
-            assert "Saved 500 channels to out.csv" in download_result.output
+        download_result = runner.invoke(main, [*_T, "download", "out.csv"])
+        assert download_result.exit_code == 0
+        assert "Saved 500 channels to out.csv" in download_result.output
 
-            with open("out.csv", encoding="utf-8") as f:
-                exported = f.read()
+        with open("out.csv", encoding="utf-8") as f:
+            exported = f.read()
 
         assert "Test,155.3125" in exported
         assert "Fire,154.3625" in exported
@@ -179,7 +180,7 @@ class TestCliWireIntegration:
         assert all(fs.closed for fs in fake_serials)
 
     def test_chirp_upload_parses_and_writes_real_wire_frames(
-        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch
+        self, fake_serials: list[FakeSerial], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """README's `upload --format chirp` with the real parser on the wire.
 
@@ -198,10 +199,10 @@ class TestCliWireIntegration:
         )
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("chirp.csv", "w", encoding="utf-8") as f:
-                f.write(_CHIRP_CSV)
-            result = runner.invoke(main, [*_T, "upload", "chirp.csv", "--format", "chirp"])
+        monkeypatch.chdir(tmp_path)
+        with open("chirp.csv", "w", encoding="utf-8") as f:
+            f.write(_CHIRP_CSV)
+        result = runner.invoke(main, [*_T, "upload", "chirp.csv", "--format", "chirp"])
 
         assert result.exit_code == 0
         # 5 data rows in, 4 channels out: OutRange (10 MHz) is below the scanner's band.

@@ -104,22 +104,26 @@ class TestCLI:
         assert "Volume: 8" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_chirp_format(self, mock_connect: MagicMock) -> None:
+    def test_upload_chirp_format(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_chirp_csv.return_value = [MagicMock()]
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("test.csv", "w") as f:
-                f.write("fake chirp csv")
-            result = runner.invoke(main, [*_T, "upload", "test.csv", "--format", "chirp"])
+        monkeypatch.chdir(tmp_path)
+        with open("test.csv", "w") as f:
+            f.write("fake chirp csv")
+        result = runner.invoke(main, [*_T, "upload", "test.csv", "--format", "chirp"])
         assert result.exit_code == 0
         mock_scanner.import_channels_chirp_csv.assert_called_once()
         mock_scanner.upload_channels.assert_called_once()
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_prints_actual_uploaded_count(self, mock_connect: MagicMock) -> None:
+    def test_upload_prints_actual_uploaded_count(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """CLI must print upload_channels' returned count, not len(channels)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_csv.return_value = [MagicMock(), MagicMock(), MagicMock()]
@@ -127,25 +131,27 @@ class TestCLI:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w") as f:
-                f.write("index,name\n1,TEST\n")
-            result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w") as f:
+            f.write("index,name\n1,TEST\n")
+        result = runner.invoke(main, [*_T, "upload", "ch.csv"])
         assert result.exit_code == 0
         assert "Uploaded 1 channels" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_no_skip_empty_flag(self, mock_connect: MagicMock) -> None:
+    def test_upload_no_skip_empty_flag(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_csv.return_value = [MagicMock()]
         mock_scanner.upload_channels.return_value = 1
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w") as f:
-                f.write("index,name\n1,TEST\n")
-            result = runner.invoke(main, [*_T, "upload", "ch.csv", "--no-skip-empty"])
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w") as f:
+            f.write("index,name\n1,TEST\n")
+        result = runner.invoke(main, [*_T, "upload", "ch.csv", "--no-skip-empty"])
         assert result.exit_code == 0
         mock_scanner.upload_channels.assert_called_once_with(
             mock_scanner.import_channels_csv.return_value,
@@ -153,43 +159,51 @@ class TestCLI:
             progress_callback=mock_scanner.upload_channels.call_args.kwargs["progress_callback"],
         )
 
-    def test_upload_directory_path_gives_clean_error(self) -> None:
+    def test_upload_directory_path_gives_clean_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A directory passed as the input file must not dump a raw traceback."""
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            os.mkdir("a_directory")
-            result = runner.invoke(main, [*_T, "upload", "a_directory"])
+        monkeypatch.chdir(tmp_path)
+        os.mkdir("a_directory")
+        result = runner.invoke(main, [*_T, "upload", "a_directory"])
         assert result.exit_code == 1
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
 
-    def test_upload_binary_file_gives_clean_error(self) -> None:
+    def test_upload_binary_file_gives_clean_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A non-UTF-8 file passed as CSV must not dump a raw traceback."""
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("binary.csv", "wb") as f:
-                f.write(bytes([0xFF, 0xFE, 0x00, 0x01]))
-            result = runner.invoke(main, [*_T, "upload", "binary.csv", "--format", "csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("binary.csv", "wb") as f:
+            f.write(bytes([0xFF, 0xFE, 0x00, 0x01]))
+        result = runner.invoke(main, [*_T, "upload", "binary.csv", "--format", "csv"])
         assert result.exit_code == 1
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
         assert "port:" not in result.output
 
-    def test_upload_open_oserror_gives_clean_error(self) -> None:
+    def test_upload_open_oserror_gives_clean_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """An OSError at open() time (file vanishes after the exists check) stays inside
         _handle_errors: clean CLI error, not a raw traceback."""
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w", encoding="utf-8") as f:
-                f.write("index,name\n")
-            with patch("uniden_scanner.cli.open", side_effect=OSError(2, "No such file")):
-                result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w", encoding="utf-8") as f:
+            f.write("index,name\n")
+        with patch("uniden_scanner.cli.open", side_effect=OSError(2, "No such file")):
+            result = runner.invoke(main, [*_T, "upload", "ch.csv"])
         assert isinstance(result.exception, SystemExit)
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_local_file_read_is_bounded(self, mock_connect: MagicMock) -> None:
+    def test_upload_local_file_read_is_bounded(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The local-file branch caps its read like the stdin branch does, so a file that
         grows after the size check cannot be read unbounded."""
         from uniden_scanner.cli import MAX_IMPORT_FILE_BYTES
@@ -208,11 +222,11 @@ class TestCLI:
                 return b"x" * (MAX_IMPORT_FILE_BYTES + 1)
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w", encoding="utf-8") as f:
-                f.write("index,name\n")
-            with patch("uniden_scanner.cli.open", return_value=GrowingFile()):
-                result = runner.invoke(main, [*_T, "upload", "ch.csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w", encoding="utf-8") as f:
+            f.write("index,name\n")
+        with patch("uniden_scanner.cli.open", return_value=GrowingFile()):
+            result = runner.invoke(main, [*_T, "upload", "ch.csv"])
         assert read_sizes == [MAX_IMPORT_FILE_BYTES + 1]
         assert result.exit_code != 0
         assert "import limit" in result.output
@@ -226,26 +240,30 @@ class TestCLI:
         assert "does not exist" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_rejects_oversized_file(self, mock_connect: MagicMock) -> None:
+    def test_upload_rejects_oversized_file(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A file over the import byte cap is rejected before any scanner connection."""
         from uniden_scanner.cli import MAX_IMPORT_FILE_BYTES
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("big.csv", "wb") as f:
-                f.write(b"x" * (MAX_IMPORT_FILE_BYTES + 1))
-            result = runner.invoke(main, [*_T, "upload", "big.csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("big.csv", "wb") as f:
+            f.write(b"x" * (MAX_IMPORT_FILE_BYTES + 1))
+        result = runner.invoke(main, [*_T, "upload", "big.csv"])
         assert result.exit_code != 0
         assert "import limit" in result.output
         mock_connect.assert_not_called()
 
-    def test_upload_malformed_json_gives_clean_error(self) -> None:
+    def test_upload_malformed_json_gives_clean_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Malformed JSON passed to upload must not dump a raw traceback."""
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("bad.json", "w", encoding="utf-8") as f:
-                f.write("{not json")
-            result = runner.invoke(main, [*_T, "upload", "-f", "json", "bad.json"])
+        monkeypatch.chdir(tmp_path)
+        with open("bad.json", "w", encoding="utf-8") as f:
+            f.write("{not json")
+        result = runner.invoke(main, [*_T, "upload", "-f", "json", "bad.json"])
         assert result.exit_code == 1
         assert result.output.startswith("Error:")
         assert "Traceback" not in result.output
@@ -1255,15 +1273,17 @@ class TestCLIErrors:
         assert "Hint:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_oserror_on_download(self, mock_connect: MagicMock) -> None:
+    def test_oserror_on_download(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = []
         mock_scanner.export_channels_csv.return_value = ""
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
+        monkeypatch.chdir(tmp_path)
         with (
-            runner.isolated_filesystem(),
             patch(
                 "uniden_scanner.cli.tempfile.mkstemp",
                 side_effect=OSError("[Errno 28] No space left on device"),
@@ -1274,15 +1294,17 @@ class TestCLIErrors:
         assert "Error:" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_permission_error_fails_before_download(self, mock_connect: MagicMock) -> None:
+    def test_download_permission_error_fails_before_download(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = []
         mock_scanner.export_channels_csv.return_value = ""
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
+        monkeypatch.chdir(tmp_path)
         with (
-            runner.isolated_filesystem(),
             patch(
                 "uniden_scanner.cli.tempfile.mkstemp",
                 side_effect=PermissionError(13, "Permission denied"),
@@ -1297,7 +1319,9 @@ class TestCLIErrors:
         assert "Downloading" not in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_failure_preserves_existing_file(self, mock_connect: MagicMock) -> None:
+    def test_download_failure_preserves_existing_file(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A mid-download failure must not truncate a backup already at the output path."""
         from uniden_scanner.exceptions import ConnectionLostError
 
@@ -1313,12 +1337,12 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("out.csv", "w", encoding="utf-8") as f:
-                f.write(prior_content)
-            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
-            with open("out.csv", encoding="utf-8") as f:
-                surviving_content = f.read()
+        monkeypatch.chdir(tmp_path)
+        with open("out.csv", "w", encoding="utf-8") as f:
+            f.write(prior_content)
+        result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+        with open("out.csv", encoding="utf-8") as f:
+            surviving_content = f.read()
 
         assert surviving_content == prior_content
         assert result.exit_code == 1
@@ -1329,7 +1353,9 @@ class TestCLIErrors:
         mock_scanner.export_channels_csv.assert_not_called()
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_failure_leaves_no_partial_output(self, mock_connect: MagicMock) -> None:
+    def test_download_failure_leaves_no_partial_output(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """When the destination did not exist, a failed download leaves nothing usable."""
         from uniden_scanner.exceptions import ConnectionLostError
 
@@ -1338,16 +1364,16 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
-            leftover = os.path.getsize("out.csv") if os.path.exists("out.csv") else 0
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+        leftover = os.path.getsize("out.csv") if os.path.exists("out.csv") else 0
 
         assert result.exit_code == 1
         assert leftover == 0
 
     @patch("uniden_scanner.cli.Scanner.connect")
     def test_download_does_not_follow_symlink_swapped_in_mid_download(
-        self, mock_connect: MagicMock
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A symlink planted at the destination mid-download must not redirect the write."""
         victim_content = "DO NOT OVERWRITE\n"
@@ -1367,17 +1393,17 @@ class TestCLIErrors:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("victim.csv", "w", encoding="utf-8") as f:
-                f.write(victim_content)
-            with open("out.csv", "w", encoding="utf-8") as f:
-                f.write("original\n")
-            result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
-            out_is_symlink = os.path.islink("out.csv")
-            with open("victim.csv", encoding="utf-8") as f:
-                victim_after = f.read()
-            with open("out.csv", encoding="utf-8") as f:
-                out_after = f.read()
+        monkeypatch.chdir(tmp_path)
+        with open("victim.csv", "w", encoding="utf-8") as f:
+            f.write(victim_content)
+        with open("out.csv", "w", encoding="utf-8") as f:
+            f.write("original\n")
+        result = runner.invoke(main, [*_T_ACM, "download", "out.csv"])
+        out_is_symlink = os.path.islink("out.csv")
+        with open("victim.csv", encoding="utf-8") as f:
+            victim_after = f.read()
+        with open("out.csv", encoding="utf-8") as f:
+            out_after = f.read()
 
         assert result.exit_code == 0
         assert victim_after == victim_content

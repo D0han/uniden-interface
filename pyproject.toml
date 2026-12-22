@@ -34,6 +34,7 @@ packages = ["src/uniden_scanner"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+filterwarnings = ["error::DeprecationWarning:uniden_scanner"]
 markers = [
     "hardware: marks tests requiring a real scanner connected via serial port (deselect with -m 'not hardware')",
 ]

@@ -17,8 +17,10 @@ line numbers, which drift as the file changes):
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from uniden_scanner.cli import main
@@ -252,7 +254,9 @@ class TestChannel:
 
 class TestDownloadToFile:
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_csv_to_file(self, mock_connect: MagicMock) -> None:
+    def test_download_csv_to_file(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """download <file> writes CSV and prints 'Saved N channels to <file>' (lines 270-271)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = [MagicMock(), MagicMock()]
@@ -260,14 +264,16 @@ class TestDownloadToFile:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, [*_T, "download", "output.csv"])
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(main, [*_T, "download", "output.csv"])
 
         assert result.exit_code == 0
         assert "Saved 2 channels to output.csv" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_json_to_file(self, mock_connect: MagicMock) -> None:
+    def test_download_json_to_file(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """download --format json <file> calls export_channels_json (line 264 json branch)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.download_all_channels.return_value = [MagicMock()]
@@ -275,15 +281,17 @@ class TestDownloadToFile:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, [*_T, "download", "output.json", "--format", "json"])
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(main, [*_T, "download", "output.json", "--format", "json"])
 
         assert result.exit_code == 0
         assert "Saved 1 channels to output.json" in result.output
         mock_scanner.export_channels_json.assert_called_once()
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_download_progress_callback_invoked(self, mock_connect: MagicMock) -> None:
+    def test_download_progress_callback_invoked(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The progress callback passed to download_all_channels should be callable (line 259)."""
         mock_scanner = _make_mock_scanner()
         captured_callback = []
@@ -299,8 +307,8 @@ class TestDownloadToFile:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(main, [*_T, "download", "out.csv"])
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(main, [*_T, "download", "out.csv"])
 
         assert result.exit_code == 0
         assert len(captured_callback) == 1
@@ -314,7 +322,9 @@ class TestDownloadToFile:
 
 class TestUploadJSON:
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_json_format(self, mock_connect: MagicMock) -> None:
+    def test_upload_json_format(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """upload --format json calls import_channels_json (line 291)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_json.return_value = [MagicMock(), MagicMock()]
@@ -322,10 +332,10 @@ class TestUploadJSON:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("channels.json", "w") as f:
-                f.write('{"channels": []}')
-            result = runner.invoke(main, [*_T, "upload", "channels.json", "--format", "json"])
+        monkeypatch.chdir(tmp_path)
+        with open("channels.json", "w") as f:
+            f.write('{"channels": []}')
+        result = runner.invoke(main, [*_T, "upload", "channels.json", "--format", "json"])
 
         assert result.exit_code == 0
         mock_scanner.import_channels_json.assert_called_once()
@@ -333,7 +343,9 @@ class TestUploadJSON:
         assert "2" in result.output
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_upload_progress_callback_invoked(self, mock_connect: MagicMock) -> None:
+    def test_upload_progress_callback_invoked(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The progress callback passed to upload_channels should be callable (line 296)."""
         mock_scanner = _make_mock_scanner()
         mock_scanner.import_channels_csv.return_value = [MagicMock()]
@@ -351,10 +363,10 @@ class TestUploadJSON:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            with open("ch.csv", "w") as f:
-                f.write("index,name\n1,TEST\n")
-            result = runner.invoke(main, [*_T, "upload", "ch.csv", "--format", "csv"])
+        monkeypatch.chdir(tmp_path)
+        with open("ch.csv", "w") as f:
+            f.write("index,name\n1,TEST\n")
+        result = runner.invoke(main, [*_T, "upload", "ch.csv", "--format", "csv"])
 
         assert result.exit_code == 0
         assert len(captured_callback) == 1
@@ -505,7 +517,9 @@ class TestDownloadUploadRoundTrip:
     """Simulate downloading channels from scanner, saving to file, re-uploading."""
 
     @patch("uniden_scanner.cli.Scanner.connect")
-    def test_csv_round_trip_via_filesystem(self, mock_connect: MagicMock) -> None:
+    def test_csv_round_trip_via_filesystem(
+        self, mock_connect: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Download to CSV file then upload that file back — verifying the full file I/O path."""
         csv_data = (
             "index,name,frequency_mhz,frequency_raw,"
@@ -521,19 +535,19 @@ class TestDownloadUploadRoundTrip:
         mock_connect.return_value = mock_scanner
 
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            # Step 1: download to file
-            dl_result = runner.invoke(main, [*_T, "download", "channels.csv"])
-            assert dl_result.exit_code == 0
-            assert "Saved 2 channels" in dl_result.output
+        monkeypatch.chdir(tmp_path)
+        # Step 1: download to file
+        dl_result = runner.invoke(main, [*_T, "download", "channels.csv"])
+        assert dl_result.exit_code == 0
+        assert "Saved 2 channels" in dl_result.output
 
-            # Confirm the file was actually written
-            with open("channels.csv") as f:
-                written = f.read()
-            assert "FIRE" in written
+        # Confirm the file was actually written
+        with open("channels.csv") as f:
+            written = f.read()
+        assert "FIRE" in written
 
-            # Step 2: upload the file back
-            ul_result = runner.invoke(main, [*_T, "upload", "channels.csv"])
-            assert ul_result.exit_code == 0
-            mock_scanner.import_channels_csv.assert_called_once()
-            mock_scanner.upload_channels.assert_called_once()
+        # Step 2: upload the file back
+        ul_result = runner.invoke(main, [*_T, "upload", "channels.csv"])
+        assert ul_result.exit_code == 0
+        mock_scanner.import_channels_csv.assert_called_once()
+        mock_scanner.upload_channels.assert_called_once()
