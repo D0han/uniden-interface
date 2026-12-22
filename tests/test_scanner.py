@@ -2890,6 +2890,31 @@ class TestEchoedIndexCheck:
             )
         assert calls == [(1, 500), (2, 500)]
 
+    def test_get_channel_malformed_reply_flags_drain(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,7,NAME,01462000,XX,0,2,0,0")
+        with pytest.raises(CommandError, match="Malformed CIN"):
+            scanner_in_prg.get_channel(8)
+        assert scanner_in_prg._protocol._needs_drain is True
+
+    def test_get_custom_search_range_malformed_reply_flags_drain(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CSP,3,abc,def")
+        with pytest.raises(CommandError, match="Malformed CSP"):
+            scanner_in_prg.get_custom_search_range(3)
+        assert scanner_in_prg._protocol._needs_drain is True
+
+    def test_download_malformed_reply_flags_drain(
+        self, scanner_in_prg: Scanner, mock_transport: MockTransport
+    ) -> None:
+        mock_transport.queue_response("CIN,1,,00000000,AUTO,0,2,0,0")
+        mock_transport.queue_response("CIN,2,NAME,01462000,XX,0,2,0,0")
+        with pytest.raises(CommandError, match="Malformed CIN"):
+            scanner_in_prg.download_all_channels()
+        assert scanner_in_prg._protocol._needs_drain is True
+
     def test_matching_get_channel_sends_no_cin_write(
         self, scanner_in_prg: Scanner, mock_transport: MockTransport
     ) -> None:

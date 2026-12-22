@@ -6,7 +6,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from uniden_scanner import channels_io
 from uniden_scanner.chirp import import_chirp_csv
@@ -59,6 +59,14 @@ PROBE_TIMEOUT = 0.5
 _log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+
+class _Indexed(Protocol):
+    @property
+    def index(self) -> int: ...
+
+
+_I = TypeVar("_I", bound=_Indexed)
 
 
 def _first(fields: list[str], cmd: str) -> str:
@@ -294,6 +302,31 @@ class Scanner:
         with self._locked():
             self._ensure_program_mode()
             return self._execute(command, params)
+
+    def _check_echoed_index(self, command: str, got: int, requested: int) -> None:
+        """Reject a response that echoes a different index than was requested.
+
+        A mismatch means the response stream is out of step with the requests, so the
+        input buffer is flagged for draining before the next command.
+        """
+        if got != requested:
+            self._protocol.mark_drain()
+            raise CommandError(
+                f"{command} response is for index {got}, expected {requested} "
+                "(possible response desync)"
+            )
+
+    def _read_indexed(self, command: str, index: int, parse: Callable[[list[str]], _I]) -> _I:
+        """Read one indexed record (CIN/CSP) atomically, rejecting a desynced or garbled reply."""
+        with self._locked():
+            fields = self._program_execute(command, [str(index)])
+            try:
+                record = parse(fields)
+            except CommandError:  # malformed frame: as likely stream corruption as a bad index
+                self._protocol.mark_drain()
+                raise
+            self._check_echoed_index(command, record.index, index)
+        return record
 
     @contextmanager
     def program_mode(self) -> Iterator[Scanner]:
@@ -683,26 +716,13 @@ class Scanner:
         self._program_execute("DCH", [str(index)])
 
     def get_channel(self, index: int) -> Channel:
-        """CIN,index — Get channel settings."""
-        validate_channel_index(index)
-        with self._locked():
-            fields = self._program_execute("CIN", [str(index)])
-            channel = Channel.from_wire_fields(fields)
-            self._check_echoed_index("CIN", channel.index, index)
-        return channel
+        """CIN,index — Get channel settings.
 
-    def _check_echoed_index(self, command: str, got: int, requested: int) -> None:
-        """Reject a response that echoes a different index than was requested.
-
-        A mismatch means the response stream is out of step with the requests, so the
-        input buffer is flagged for draining before the next command.
+        A response for a different index, or one that fails to parse, raises
+        CommandError and flags the input for draining.
         """
-        if got != requested:
-            self._protocol.mark_drain()
-            raise CommandError(
-                f"{command} response is for index {got}, expected {requested} "
-                "(possible response desync)"
-            )
+        validate_channel_index(index)
+        return self._read_indexed("CIN", index, Channel.from_wire_fields)
 
     def set_channel(self, channel: Channel) -> None:
         """CIN,params... — Set channel settings.
@@ -813,13 +833,13 @@ class Scanner:
         self._program_execute("CSG", [group.to_wire()])
 
     def get_custom_search_range(self, index: int) -> CustomSearchRange:
-        """CSP,index — Get custom search range."""
+        """CSP,index — Get custom search range.
+
+        A response for a different index, or one that fails to parse, raises
+        CommandError and flags the input for draining.
+        """
         validate_custom_search_index(index)
-        with self._locked():
-            fields = self._program_execute("CSP", [str(index)])
-            search_range = CustomSearchRange.from_wire_fields(fields)
-            self._check_echoed_index("CSP", search_range.index, index)
-        return search_range
+        return self._read_indexed("CSP", index, CustomSearchRange.from_wire_fields)
 
     def set_custom_search_range(self, search_range: CustomSearchRange) -> None:
         """CSP,index,lower,upper — Set custom search range."""
@@ -858,14 +878,12 @@ class Scanner:
 
         A raising progress_callback aborts the download. Channels read so far are
         discarded (nothing is written to the scanner). A response that echoes the
-        wrong channel index raises CommandError.
+        wrong channel index, or one that fails to parse, raises CommandError and flags
+        the input for draining.
         """
         channels: list[Channel] = []
         for i in range(1, 501):
-            with self._locked():
-                fields = self._program_execute("CIN", [str(i)])
-                ch = Channel.from_wire_fields(fields)
-                self._check_echoed_index("CIN", ch.index, i)
+            ch = self._read_indexed("CIN", i, Channel.from_wire_fields)
             channels.append(ch)
             if progress_callback:
                 progress_callback(i, 500)
