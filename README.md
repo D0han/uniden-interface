@@ -257,7 +257,7 @@ cat channels.csv | uniden-scanner upload -
 | `--skip-empty / --no-skip-empty` | Skip empty channels when uploading (default: skip) |
 
 Use the file you downloaded, edit it, then upload. Files are capped at 8 MiB (see
-[CSV Format](#csv-format) below); this applies to `-` (stdin) too, measured in characters read.
+[CSV Format](#csv-format) below); this applies to `-` (stdin) too, measured in bytes.
 
 ### `set-channel INDEX [OPTIONS]` — Modify a channel's settings
 
@@ -487,7 +487,7 @@ always set to 2 seconds, and `priority` is always `False` — set these afterwar
 receive 25–54, 108–174, 225–380 and 400–512 MHz (Uniden spec). Import validation checks only the
 outer 25–512 MHz bounds, so channels in the band gaps are accepted. How the device handles them is
 unverified. Any CHIRP channel outside 25–512 MHz is skipped with a `logging.warning` call (visible
-on stderr by default, and printed by the CLI as `Warning: ...` lines; suppressed if the embedding
+on stderr by default, and printed by the CLI as `Warning: ...` lines (`Error: ...` for error-level records); suppressed if the embedding
 application reconfigures logging). A summary
 line (`"CHIRP import: N imported, M skipped"`) is logged if any rows were skipped. Import is
 capped at 500 channels, with excess rows dropped and a warning logged.
@@ -509,7 +509,9 @@ code (`76`) or a display string like `"CTCSS 100.0"` / `"DCS 023"` / `"None"` on
 import. On import, `frequency_mhz` takes precedence over `frequency_raw` when both are present;
 `frequency_raw` values above the normal raw range are auto-detected as Hz and converted (must be
 a multiple of 100, or the row is rejected). Rows beyond 500 channels are dropped with a warning,
-and a duplicate `index` is logged as a warning rather than a hard failure.
+and a duplicate `index` is logged as a warning rather than a hard failure. CSV and CHIRP import
+accept LF, CRLF or bare-CR line endings and a leading UTF-8 BOM (as written by Excel's "CSV UTF-8");
+JSON import accepts a leading BOM too.
 
 Channel names starting with `=`, `+`, `-`, `@`, a tab, or a carriage return are exported with a
 leading apostrophe (undone on import) as a CSV-injection guard, per OWASP recommendations — most
@@ -819,7 +821,8 @@ response = scanner.send_raw("BAV\r")
 ```
 
 `execute_raw(command, params)` rejects `\r`/`\n` in the command and `\r`/`\n`/`,` in each
-param with `ValidationError` — a comma is only illegal in a *param*, not the command itself.
+param, and any non-ASCII character in the command or a param, with `ValidationError` — a comma is
+only illegal in a *param*, not the command itself.
 `send_raw(data)` writes raw ASCII bytes (max 256 chars) and decodes the response as ASCII,
 raising `CommandError` on non-ASCII or control-character bytes in the reply.
 
@@ -942,9 +945,9 @@ poll. May be useful for monitoring battery state in portable setups.
 | `reconnect()` | Close and reopen connection |
 | `snapshot(include_channels=False, progress_callback=None)` / `restore(snap, progress_callback=None)` | Capture/restore scanner configuration. Channels excluded by default; global lockout frequencies (`GLF`) are never captured |
 | `monitoring_session(include_channels=False)` | Context manager: snapshot on enter, restore on exit |
-| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields. Raises `ValidationError` if the command contains `\r`/`\n`, or if any param contains `\r`/`\n`/`,` |
+| `execute_raw(cmd, params)` | Send arbitrary command, return parsed fields. Raises `ValidationError` if the command contains `\r`/`\n`, if any param contains `\r`/`\n`/`,`, or if the command or any param contains non-ASCII characters |
 | `send_raw(data)` | Write raw bytes (ASCII, max 256 chars), return raw response (raises `CommandError` if the response isn't clean ASCII) |
-| `get_channel(index)` / `set_channel(ch)` | Channel read/write |
+| `get_channel(index)` / `set_channel(ch)` | Channel read/write. `get_channel` raises `CommandError` if the reply is for a different index or malformed (input is drained before the next command) |
 | `delete_channel(index)` | Delete a channel |
 | `get_backlight()` / `set_backlight(mode)` | Backlight mode |
 | `get_charge_time()` / `set_charge_time(hrs)` | Battery charge time |
@@ -956,13 +959,13 @@ poll. May be useful for monitoring battery state in portable setups.
 | `get_close_call()` / `set_close_call(settings)` | Close Call |
 | `get_service_search_group()` / `set_service_search_group(g)` | Service search |
 | `get_custom_search_group()` / `set_custom_search_group(g)` | Custom search groups |
-| `get_custom_search_range(i)` / `set_custom_search_range(r)` | Custom search ranges |
+| `get_custom_search_range(i)` / `set_custom_search_range(r)` | Custom search ranges. `get_custom_search_range` raises `CommandError` if the reply is for a different index or malformed (input is drained before the next command) |
 | `get_weather_alert()` / `set_weather_alert(bool)` | Weather alert |
 | `get_global_lockout_frequencies()` | List locked frequencies |
 | `lock_frequency(freq)` / `unlock_frequency(freq)` | Frequency lockout |
 | `clear_all_memory()` | Erase all channels |
-| `download_all_channels(progress_callback=None)` | Bulk download 500 channels. `progress_callback` is `Callable[[int, int], None]` (current, total) |
-| `upload_channels(channels, skip_empty=True, progress_callback=None)` | Bulk upload channels, returns the `int` count actually written |
+| `download_all_channels(progress_callback=None)` | Bulk download 500 channels. `progress_callback` is `Callable[[int, int], None]` (current, total). Raises `CommandError` if a reply is for a different index or malformed (input is drained before the next command) |
+| `upload_channels(channels, skip_empty=True, progress_callback=None)` | Bulk upload channels, returns the `int` count actually written. Validates all channels before the first write |
 | `export_channels_csv(channels)` | Export to CSV string — `@staticmethod`, no connection needed |
 | `export_channels_json(channels)` | Export to JSON string — `@staticmethod`, no connection needed |
 | `import_channels_csv(text)` | Import from CSV — `@staticmethod`, no connection needed |
@@ -982,7 +985,7 @@ All exceptions inherit from `UnidenError`, so `except UnidenError:` catches ever
 
 | Exception | Raised when |
 |-----------|-------------|
-| `CommandError` | Scanner returned `ERR` |
+| `CommandError` | Scanner returned `ERR`, or the response was malformed or out of step (desync: wrong echoed command/index, non-ASCII or control characters) |
 | `CommandNotAvailableError` | Scanner returned `NG` — command not available in the current mode |
 | `ProgramModeError` | Entering or exiting program mode failed |
 | `ValidationError` | Input failed validation before being sent to the scanner (bad frequency, oversized import file, malformed channel name, etc.) |
@@ -996,7 +999,7 @@ All exceptions inherit from `UnidenError`, so `except UnidenError:` catches ever
 |----------------|-------------|
 | `ScannerMonitor(scanner, config)` | Create monitor with optional `MonitorConfig` |
 | `start()` | Start background polling thread. Returns `True` if a new thread was started, `False` if a healthy one was already running |
-| `stop()` | Stop polling thread, joined with a 5s bound |
+| `stop()` | Stop polling and wait (5 s bound) for the thread, including one that already ended on its own and its `on_monitor_stopped` callback |
 | `on_transmission_start` | Callback: `(TransmissionEvent) -> None` |
 | `on_transmission_end` | Callback: `(TransmissionEvent) -> None` |
 | `on_status_change` | Callback: `(ScannerStatus) -> None`, fired whenever polled status changes (`signal_strength` excluded from the comparison) |

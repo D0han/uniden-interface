@@ -50,6 +50,9 @@ class ProtocolHandler:
 
         Returns the response fields (command prefix stripped).
         Raises CommandError for ERR, CommandNotAvailableError for NG.
+        Raises ValidationError for framing characters or non-ASCII input,
+        TransportTimeoutError for an incomplete frame, and CommandError also for
+        malformed, desynced, non-ASCII or control-character replies.
         """
         # Build wire command
         if _ILLEGAL_COMMAND_CHARS.search(command):
