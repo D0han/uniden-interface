@@ -201,8 +201,8 @@ Channel 1: Police Dispatch
   Modulation: FM
   CTCSS/DCS: None
   Delay: 2
-  Lockout: False
-  Priority: False
+  Lockout: off
+  Priority: off
 ```
 
 `CTCSS/DCS` renders one of: `None`, `CTCSS 100.0 Hz`, `DCS 23`, `Search`, `No Tone`, or

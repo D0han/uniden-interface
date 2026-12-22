@@ -978,6 +978,28 @@ class TestChannel:
         assert result.exit_code == 0
         assert "CTCSS/DCS: CTCSS 100.0 Hz" in result.output
 
+    @patch("uniden_scanner.cli.Scanner.connect")
+    def test_channel_display_booleans_as_on_off(self, mock_connect: MagicMock) -> None:
+        mock_scanner = _make_mock_scanner()
+        mock_scanner.get_channel.return_value = Channel(
+            index=1,
+            name="Test",
+            frequency=Frequency.from_mhz("155.3125"),
+            modulation=Modulation.FM,
+            ctcss_dcs=0,
+            delay=Delay.TWO,
+            lockout=True,
+            priority=False,
+        )
+        mock_connect.return_value = mock_scanner
+
+        result = CliRunner().invoke(main, [*_T, "channel", "1"])
+        assert result.exit_code == 0
+        assert "Lockout: on" in result.output
+        assert "Priority: off" in result.output
+        assert "True" not in result.output
+        assert "False" not in result.output
+
 
 class TestSetChannel:
     def test_set_channel_help(self) -> None:
